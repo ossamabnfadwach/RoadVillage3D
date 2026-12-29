@@ -1,0 +1,7 @@
+
+{
+  "appId": "com.roadvillage.game",
+  "appName": "Road Village 3D",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
