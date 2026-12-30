@@ -50,7 +50,7 @@ function paint(i) {
   const road = isRoad(i), y = pos.getY(i);
   if (road && Math.abs(y) < 0.25) c.set(0x45484b);
   else if (road) c.set(0xc09a5b);
-  else if (dug[i]) c.set(0x6e4a30);
+  else if (dug[i]) c.set([0x5f3f27, 0x6e4a30, 0x7d573a][(i * 7) % 3]);
   else c.set(y > 5 ? 0x8a8f4a : 0x7f9440);
   c.multiplyScalar(0.9 + ((i * 37) % 17) / 85);
   colors.setXYZ(i, c.r, c.g, c.b);
@@ -68,10 +68,62 @@ function height(x, z) {
   return (h(ix, iz) * (1 - a) + h(ix + 1, iz) * a) * (1 - b) +
     (h(ix, iz + 1) * (1 - a) + h(ix + 1, iz + 1) * a) * b;
 }
+// Clods and stones sitting on loose soil
+const CLODS = 2500;
+const clods = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.22), mat(0xffffff), CLODS);
+clods.frustumCulled = false;
+clods.receiveShadow = true;
+const dummy = new THREE.Object3D(), slot = new Map(), owner = [];
+let nextSlot = 0;
+dummy.scale.setScalar(0);
+dummy.updateMatrix();
+for (let i = 0; i < CLODS; i++) clods.setMatrixAt(i, dummy.matrix);
+const tones = [0x5a3b24, 0x6e4a30, 0x856043, 0x77736c];
+scene.add(clods);
+function clod(i) {
+  let n = slot.get(i);
+  if (n === undefined) {
+    n = nextSlot++ % CLODS;
+    slot.delete(owner[n]);
+    owner[n] = i;
+    slot.set(i, n);
+    clods.setColorAt(n, c.set(tones[i % 4]));
+    clods.instanceColor.needsUpdate = true;
+  }
+  const y = pos.getY(i), ox = ((i * 29) % 11) / 11 - 0.5, oz = ((i * 53) % 13) / 13 - 0.5;
+  dummy.position.set(pos.getX(i) + ox, y + 0.06, pos.getZ(i) + oz);
+  dummy.rotation.set(i, i * 2, i * 3);
+  dummy.scale.setScalar(isRoad(i) && Math.abs(y) < 0.25 ? 0 : 0.5 + ((i * 17) % 10) / 10);
+  dummy.updateMatrix();
+  clods.setMatrixAt(n, dummy.matrix);
+  clods.instanceMatrix.needsUpdate = true;
+}
+
+// Steep soil slides down until the pile is stable
+const loose = new Set();
+function settle() {
+  let budget = 120, moved = false;
+  for (const i of loose) {
+    if (!budget--) break;
+    loose.delete(i);
+    for (const j of [i - 1, i + 1, i - N, i + N]) {
+      if (j < 0 || j >= pos.count) continue;
+      const extra = pos.getY(i) - pos.getY(j) - 0.9;
+      if (extra <= 0.05) continue;
+      setY(i, pos.getY(i) - extra / 2);
+      setY(j, pos.getY(j) + extra / 2);
+      moved = true;
+    }
+  }
+  return moved;
+}
+
 function setY(i, y) {
+  loose.add(i);
   pos.setY(i, y);
   dug[i] = 1;
   paint(i);
+  clod(i);
   pos.needsUpdate = colors.needsUpdate = true;
 }
 function around(p, r, fn) {
@@ -412,6 +464,7 @@ function update() {
     engine.gain.gain.value = document.hidden ? 0 : 0.08;
   }
   updateBits();
+  if (settle() && ticks % 20 === 0) progress();
   sun.position.set(me.position.x + 15, me.position.y + 25, me.position.z + 8);
   sun.target.position.copy(me.position);
   blade.position.y = down ? 0.65 : 1.3;
