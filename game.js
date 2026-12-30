@@ -245,7 +245,13 @@ const button = document.getElementById('dig');
 const say = t => status.textContent = t;
 let me = dozer, down = false, full = false, grade = 0, stored = 0;
 const keys = {};
-for (const id of ['left', 'right', 'forward', 'back', 'lf', 'lb', 'rf', 'rb', 'sl', 'sr']) {
+for (const id of [
+  'left', 'right', 'forward', 'back',
+  'lf', 'lb', 'rf', 'rb', 'sl', 'sr',
+  'boomUp', 'boomDown',
+  'stickUp', 'stickDown',
+  'bucketOpen', 'bucketClose'
+]) {
   const b = document.getElementById(id);
   b.addEventListener('pointerdown', e => { e.preventDefault(); keys[id] = true; });
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave'])
@@ -353,14 +359,52 @@ function updateRods() {
 // pose = [boom, stick, bucket]
 const angle = [0.6, -1.7, -0.4];
 let queue = [];
+ 
 function updateArm() {
+
+  const manual =
+    keys.boomUp || keys.boomDown ||
+    keys.stickUp || keys.stickDown ||
+    keys.bucketOpen || keys.bucketClose;
+
+  if (manual) {
+    queue = [];
+
+    if (keys.boomUp) angle[0] += 0.018;
+    if (keys.boomDown) angle[0] -= 0.018;
+
+    if (keys.stickUp) angle[1] += 0.018;
+    if (keys.stickDown) angle[1] -= 0.018;
+
+    if (keys.bucketOpen) angle[2] += 0.025;
+    if (keys.bucketClose) angle[2] -= 0.025;
+
+    angle[0] = THREE.MathUtils.clamp(angle[0], -0.15, 1.15);
+    angle[1] = THREE.MathUtils.clamp(angle[1], -2.2, -0.5);
+    angle[2] = THREE.MathUtils.clamp(angle[2], -1.8, 0.8);
+  }
+
   [boom, stick, bucket].forEach((g, i) => {
-    if (queue.length) angle[i] += Math.max(-0.03, Math.min(0.03, queue[0][0][i] - angle[i]));
+    if (queue.length) {
+      angle[i] += Math.max(
+        -0.03,
+        Math.min(0.03, queue[0][0][i] - angle[i])
+      );
+    }
+
     g.rotation.z = angle[i];
   });
+
   updateRods();
-  if (queue.length && queue[0][0].every((v, i) => Math.abs(v - angle[i]) < 0.001)) queue.shift()[1]?.();
+
+  if (
+    queue.length &&
+    queue[0][0].every((v, i) => Math.abs(v - angle[i]) < 0.001)
+  ) {
+    queue.shift()[1]?.();
+  }
 }
+
 // smooth bowl or mound: strongest in the middle
 const soft = (p, r, amount) => around(p, r, i => {
   const k = 1 - Math.hypot(pos.getX(i) - p.x, pos.getZ(i) - p.z) / r;
