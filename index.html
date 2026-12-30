@@ -131,6 +131,33 @@ button:active {
     bottom: 7px;
   }
 }
+  .arm-controls {
+  position: absolute;
+  bottom: 130px;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  justify-content: space-around;
+  gap: 8px;
+  z-index: 10;
+}
+
+.arm-controls button {
+  min-width: 55px;
+  padding: 14px 8px;
+  background: #d99416;
+  color: #fff;
+  border: 2px solid #ffffff88;
+  border-radius: 12px;
+  font-size: 20px;
+}
+
+.arm-label {
+  color: white;
+  text-align: center;
+  font-size: 12px;
+  margin-bottom: 5px;
+}
 </style>
 </head>
 
@@ -144,7 +171,7 @@ button:active {
   <span id="score"></span>
 </div>
 
-<button id="swap">🔄</button>
+
 
 <div id="controls">
 
@@ -163,7 +190,7 @@ button:active {
 </div>
 
 <div id="exc" hidden>
-
+<button id="cameraBtn">📷 CAMERA</button>
   <!-- حركة الحفارة -->
   <div class="col">
     <button id="lf">▲</button>
