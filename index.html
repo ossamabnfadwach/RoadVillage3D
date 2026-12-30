@@ -14,6 +14,10 @@ body { overflow:hidden; background:#91b8d2; font-family:Arial,sans-serif; touch-
 button { border:2px solid #ffffff88; border-radius:15px; padding:18px 8px; background:#263c43dd; color:#fff; font-size:18px; font-weight:bold; min-width:clamp(52px,15vw,80px); touch-action:none; }
 #dig { background:#e6a51c; color:#222; }
 #swap { position:absolute; top:40px; right:12px; }
+#exc { position:absolute; bottom:18px; left:12px; right:12px; display:flex; justify-content:space-between; align-items:flex-end; }
+.col, .mid { display:flex; flex-direction:column; gap:8px; }
+[hidden] { display:none !important; }
+#fill, #dump { background:#e6a51c; color:#222; }
 </style>
 </head>
 <body>
@@ -24,6 +28,14 @@ button { border:2px solid #ffffff88; border-radius:15px; padding:18px 8px; backg
   <div class="g"><button id="left">◀</button><button id="right">▶</button></div>
   <button id="dig">⬇</button>
   <div class="g"><button id="back">▼</button><button id="forward">▲</button></div>
+</div>
+<div id="exc" hidden>
+  <div class="col"><button id="lf">▲</button><button id="lb">▼</button></div>
+  <div class="mid">
+    <div class="g"><button id="sl">⟲</button><button id="sr">⟳</button></div>
+    <div class="g"><button id="fill">ملء</button><button id="dump">إفراغ</button></div>
+  </div>
+  <div class="col"><button id="rf">▲</button><button id="rb">▼</button></div>
 </div>
 <script type="module" src="./game.js"></script>
 </body>
