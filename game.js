@@ -1,90 +1,135 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9fc5df);
-scene.fog = new THREE.Fog(0x9fc5df, 65, 180);
+scene.background = new THREE.Color(0xbcd3dc);
+scene.fog = new THREE.Fog(0xbcd3dc, 45, 110);
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 300);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-renderer.shadowMap.enabled = true;
 document.getElementById('game').appendChild(renderer.domElement);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x62513c, 2));
-const sun = new THREE.DirectionalLight(0xffffff, 3);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x6b5038, 1.8));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
 sun.position.set(20, 30, 10);
-sun.castShadow = true;
-Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40 });
 scene.add(sun);
 
-const mat = color => new THREE.MeshStandardMaterial({ color, roughness: 0.9 });
-const yellow = mat(0xe6a51c), dark = mat(0x25282b), glass = mat(0x294b5b),
-  steel = mat(0x555b5e), rockMat = mat(0x77736c), dirt = mat(0x6b4a2b), red = mat(0xb8432f);
+const mat = color => new THREE.MeshStandardMaterial({ color, flatShading: true });
+const teal = mat(0x17a08c), yellow = mat(0xe6a51c), dark = mat(0x25282b),
+  glass = mat(0x6d93b0), red = mat(0xb8432f), wood = mat(0x6b4a2b), leaf = mat(0x2f5d3a);
+function add(p, geo, m, x, y, z) {
+  const o = new THREE.Mesh(geo, m);
+  o.position.set(x, y, z);
+  p.add(o);
+  return o;
+}
+const box = (p, x, y, z, a, b, c, m) => add(p, new THREE.BoxGeometry(a, b, c), m, x, y, z);
 
-function add(parent, geo, material, x, y, z) {
-  const m = new THREE.Mesh(geo, material);
-  m.position.set(x, y, z);
-  m.castShadow = m.receiveShadow = true;
-  parent.add(m);
-  return m;
+// Terrain: one editable grid
+const SIZE = 160, SEG = 120, N = SEG + 1, STEP = SIZE / SEG;
+const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG).rotateX(-Math.PI / 2);
+const pos = geo.attributes.position;
+const colors = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
+geo.setAttribute('color', colors);
+const dug = new Uint8Array(pos.count);
+const isRoad = i => Math.abs(pos.getZ(i)) < 4 && pos.getX(i) > -30 && pos.getX(i) < 55;
+const hill = (x, z, cx, cz, h, r) => h * Math.exp(-((x - cx) ** 2 + (z - cz) ** 2) / (r * r));
+for (let i = 0; i < pos.count; i++) {
+  const x = pos.getX(i), z = pos.getZ(i);
+  const flat = Math.min(1, Math.max(0, (Math.hypot(x, z) - 10) / 15));
+  pos.setY(i, flat * (Math.sin(x * 0.11) * Math.cos(z * 0.09) * 2 + 1) +
+    hill(x, z, 25, 0, 4, 8) + hill(x, z, 45, 20, 8, 14) + hill(x, z, -35, -30, 7, 15));
 }
-const box = (p, x, y, z, sx, sy, sz, m) => add(p, new THREE.BoxGeometry(sx, sy, sz), m, x, y, z);
-function wheel(p, x, y, z, r, m) {
-  add(p, new THREE.CylinderGeometry(r, r, 0.5, 14), m, x, y, z).rotation.x = Math.PI / 2;
+const c = new THREE.Color();
+function paint(i) {
+  const road = isRoad(i), y = pos.getY(i);
+  if (road && Math.abs(y) < 0.25) c.set(0x45484b);
+  else if (road) c.set(0xc09a5b);
+  else if (dug[i]) c.set(0x6e4a30);
+  else c.set(y > 5 ? 0x8a8f4a : 0x7f9440);
+  c.multiplyScalar(0.9 + ((i * 37) % 17) / 85);
+  colors.setXYZ(i, c.r, c.g, c.b);
 }
-function flat(w, h, color, x, y, z) {
-  const m = add(scene, new THREE.PlaneGeometry(w, h), mat(color), x, y, z);
-  m.rotation.x = -Math.PI / 2;
-  m.castShadow = false;
-}
-flat(160, 160, 0x657d43, 0, 0, 0);
-flat(45, 45, 0x96734c, 0, 0.015, 0);
-flat(9, 160, 0x373a3c, 18, 0.03, 0);
+for (let i = 0; i < pos.count; i++) paint(i);
+add(scene, geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true }), 0, 0, 0)
+  .frustumCulled = false;
 
-// Excavator (front = +x)
-const excavator = new THREE.Group();
-scene.add(excavator);
-for (const z of [-0.85, 0.85]) {
-  box(excavator, 0, 0.42, z, 2.5, 0.65, 0.48, dark);
-  for (const x of [-0.85, -0.3, 0.3, 0.85]) wheel(excavator, x, 0.42, z, 0.27, steel);
+function height(x, z) {
+  const fx = Math.min(SEG - 0.001, Math.max(0, (x + SIZE / 2) / STEP));
+  const fz = Math.min(SEG - 0.001, Math.max(0, (z + SIZE / 2) / STEP));
+  const ix = Math.floor(fx), iz = Math.floor(fz), a = fx - ix, b = fz - iz;
+  const h = (i, j) => pos.getY(j * N + i);
+  return (h(ix, iz) * (1 - a) + h(ix + 1, iz) * a) * (1 - b) +
+    (h(ix, iz + 1) * (1 - a) + h(ix + 1, iz + 1) * a) * b;
 }
-box(excavator, 0, 0.9, 0, 1.8, 0.65, 1.6, yellow);
-box(excavator, -0.35, 1.9, -0.35, 0.9, 1.3, 0.9, glass);
-box(excavator, -0.35, 2.62, -0.35, 1.05, 0.14, 1.05, yellow);
-const boom = new THREE.Group();
-boom.position.set(0.65, 1.3, 0.25);
-excavator.add(boom);
-box(boom, 0.7, 0.3, 0, 1.6, 0.23, 0.3, yellow).rotation.z = -0.28;
-box(boom, 1.75, -0.2, 0, 1, 0.18, 0.23, yellow).rotation.z = -0.6;
-const bucket = new THREE.Group();
-bucket.position.set(2.25, -0.65, 0);
-boom.add(bucket);
-box(bucket, 0, 0, 0, 0.6, 0.35, 0.65, steel);
-
-// Rocks on the road
-const rocks = [];
-const TOTAL = 20;
-for (let i = 0; i < TOTAL; i++) {
-  const r = 0.35 + Math.random() * 0.45;
-  const mesh = add(scene, new THREE.DodecahedronGeometry(r), rockMat,
-    14.5 + Math.random() * 7, r * 0.7, -30 + i * 3 + Math.random());
-  rocks.push({ mesh, r });
+function setY(i, y) {
+  pos.setY(i, y);
+  dug[i] = 1;
+  paint(i);
+  pos.needsUpdate = colors.needsUpdate = true;
+}
+function around(p, r, fn) {
+  for (let i = 0; i < pos.count; i++)
+    if (Math.hypot(pos.getX(i) - p.x, pos.getZ(i) - p.z) < r) fn(i);
 }
 
-// Trucks: one waits each side and drives away when full
-function makeTruck(z, dir) {
-  const g = new THREE.Group();
-  g.position.set(9.5, 0, z);
-  g.rotation.y = -dir * Math.PI / 2;
-  scene.add(g);
-  box(g, 1.6, 1.3, 0, 1.1, 1.4, 1.7, red);
-  box(g, -0.4, 0.75, 0, 3, 0.25, 1.8, dark);
-  for (const s of [-0.85, 0.85]) box(g, -0.6, 1.2, s, 2.4, 0.7, 0.12, yellow);
-  box(g, -1.8, 1.2, 0, 0.12, 0.7, 1.8, yellow);
-  for (const x of [-1.4, -0.3, 1.6]) for (const s of [-0.9, 0.9]) wheel(g, x, 0.45, s, 0.45, dark);
-  return { g, home: z, dir, load: [], state: 'wait' };
+// Trees
+const trees = [];
+for (let n = 0; n < 90; n++) {
+  const x = Math.random() * 150 - 75, z = Math.random() * 150 - 75;
+  if (Math.abs(z) < 14) continue;
+  const y = height(x, z);
+  add(scene, new THREE.CylinderGeometry(0.25, 0.35, 1.5, 6), wood, x, y + 0.6, z);
+  add(scene, new THREE.ConeGeometry(1.5, 4, 7), leaf, x, y + 3, z);
+  trees.push({ x, z });
 }
-const trucks = [makeTruck(-8, -1), makeTruck(8, 1)];
 
+function tracks(g) {
+  for (const s of [-1.1, 1.1]) box(g, 0, 0.45, s, 3.2, 0.8, 0.55, dark);
+}
+function cab(g, m) {
+  box(g, -0.6, 2.1, 0, 1.3, 1.4, 1.3, glass);
+  box(g, -0.6, 2.9, 0, 1.6, 0.2, 1.6, m);
+}
+// Bulldozer (front = +x)
+const dozer = new THREE.Group();
+tracks(dozer);
+box(dozer, 0, 1.1, 0, 2.8, 0.6, 1.5, teal);
+box(dozer, 0.8, 1.7, 0, 1.3, 0.7, 1.1, teal);
+cab(dozer, teal);
+const blade = new THREE.Group();
+blade.position.set(2.2, 1.1, 0);
+box(blade, 0, 0, 0, 0.25, 1.3, 3.8, teal);
+for (const s of [-0.9, 0.9]) box(blade, -0.5, -0.2, s, 1, 0.2, 0.2, dark);
+dozer.add(blade);
+// Excavator
+const digger = new THREE.Group();
+tracks(digger);
+box(digger, -0.2, 1.2, 0, 2, 0.7, 1.7, yellow);
+cab(digger, yellow);
+const arm = new THREE.Group();
+arm.position.set(0.7, 1.6, 0.5);
+box(arm, 1, 0.3, 0, 2.2, 0.25, 0.3, yellow).rotation.z = 0.25;
+box(arm, 2.2, -0.2, 0, 0.25, 1.7, 0.25, yellow);
+const load = box(arm, 2.3, -1.2, 0, 0.8, 0.5, 0.8, dark);
+digger.add(arm);
+scene.add(dozer, digger);
+digger.position.set(-4, 0, 9);
+
+// Truck
+const truck = new THREE.Group();
+box(truck, 1.7, 1.5, 0, 1.2, 1.5, 1.8, red);
+box(truck, -0.4, 0.8, 0, 3.2, 0.3, 1.9, dark);
+for (const s of [-0.9, 0.9]) box(truck, -0.6, 1.3, s, 2.5, 0.7, 0.15, yellow);
+for (const x of [-1.5, -0.3, 1.7]) for (const s of [-1, 1]) box(truck, x, 0.45, s, 0.9, 0.9, 0.4, dark);
+const cargo = box(truck, -0.6, 1.2, 0, 2.3, 0.6, 1.6, wood);
+cargo.visible = false;
+scene.add(truck);
+let filled = 0, trip = 0;
+
+const status = document.getElementById('status'), score = document.getElementById('score');
+const button = document.getElementById('dig');
+const say = t => status.textContent = t;
+let me = dozer, down = false, full = false, grade = 0, stored = 0;
 const keys = {};
 for (const id of ['left', 'right', 'forward', 'back']) {
   const b = document.getElementById(id);
@@ -92,115 +137,117 @@ for (const id of ['left', 'right', 'forward', 'back']) {
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave'])
     b.addEventListener(ev, () => keys[id] = false);
 }
-
-const status = document.getElementById('status');
-const score = document.getElementById('score');
-let carry = null, digTime = 0, cleared = 0;
-const say = t => status.textContent = t;
-const showScore = () => score.textContent = `الحجر: ${cleared}/${TOTAL}`;
-showScore();
-say('قرّب من الحجر وورّك ⛏');
-
-const heading = () => new THREE.Vector3(Math.cos(excavator.rotation.y), 0, -Math.sin(excavator.rotation.y));
-const near = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-
-function act() {
-  const tip = excavator.position.clone().addScaledVector(heading(), 3);
-  if (carry) {
-    const t = trucks.find(t => t.state === 'wait' && near(tip, t.g.position) < 2.8);
-    if (!t) return say('ديها للشاحنة');
-    bucket.remove(carry.mesh);
-    t.g.add(carry.mesh);
-    carry.mesh.position.set(-1.3 + t.load.length * 0.7, 1.3, 0);
-    t.load.push(carry);
-    carry = null;
-    if (t.load.length >= 3) t.state = 'go';
-    return say(t.state === 'go' ? 'الشاحنة عمرات!' : 'تحطات فالشاحنة');
-  }
-  const i = rocks.findIndex(o => near(tip, o.mesh.position) < o.r + 1.3);
-  if (i >= 0) {
-    carry = rocks.splice(i, 1)[0];
-    carry.isRock = true;
-  } else {
-    if (Math.abs(tip.x - 18) < 4.5) return say('قرّب من الحجر');
-    add(scene, new THREE.CircleGeometry(0.9, 16), dirt, tip.x, 0.04, tip.z).rotation.x = -Math.PI / 2;
-    carry = { mesh: new THREE.Mesh(new THREE.DodecahedronGeometry(0.4), dirt), isRock: false };
-  }
-  bucket.add(carry.mesh);
-  carry.mesh.position.set(0, 0.35, 0);
-  say('ديها للشاحنة');
-}
-document.getElementById('dig').addEventListener('pointerdown', e => {
-  e.preventDefault();
-  if (digTime > 0) return;
-  digTime = 1;
-  setTimeout(act, 250);
+const front = (g, d) => ({
+  x: g.position.x + Math.cos(g.rotation.y) * d,
+  z: g.position.z - Math.sin(g.rotation.y) * d
 });
-
-function updateTruck(t) {
-  const p = t.g.position;
-  if (t.state === 'wait') return;
-  const goal = t.state === 'go' ? t.home + t.dir * 55 : t.home;
-  const step = Math.sign(goal - p.z) * Math.min(0.15, Math.abs(goal - p.z));
-  // stop if the excavator is in the way
-  const ahead = { x: p.x, z: p.z + Math.sign(step) * 2 };
-  if (near(excavator.position, ahead) < 2.8) return;
-  p.z += step;
-  if (Math.abs(goal - p.z) > 0.01) return;
-  if (t.state === 'go') {
-    for (const item of t.load) {
-      t.g.remove(item.mesh);
-      if (item.isRock) cleared++;
-    }
-    t.load = [];
-    showScore();
-    if (cleared === TOTAL) say('مبروك! الطريق تنقات 🎉');
-    t.state = 'back';
-    t.g.rotation.y += Math.PI;
-  } else {
-    t.state = 'wait';
-    t.g.rotation.y -= Math.PI;
-  }
+function progress() {
+  let all = 0, ok = 0;
+  for (let i = 0; i < pos.count; i++)
+    if (isRoad(i)) { all++; if (Math.abs(pos.getY(i)) < 0.25) ok++; }
+  score.textContent = `الطريق: ${Math.floor(ok / all * 100)}%`;
 }
+function dumpBlade() {
+  if (stored <= 0) return;
+  const list = [];
+  around(front(dozer, 4.5), 2.5, i => list.push(i));
+  list.forEach(i => setY(i, pos.getY(i) + Math.min(2, stored / list.length)));
+  stored = 0;
+}
+
+document.getElementById('swap').addEventListener('pointerdown', () => {
+  if (down) { down = false; dumpBlade(); }
+  me = me === dozer ? digger : dozer;
+  button.textContent = me === dozer ? '⬇' : '⛏';
+  say(me === dozer ? 'الجرافة' : 'الحفارة');
+});
+button.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (me === dozer) {
+    down = !down;
+    if (down) grade = dozer.position.y; else dumpBlade();
+    button.textContent = down ? '⬆' : '⬇';
+    say(down ? 'الشفرة هابطة: زيد لقدام' : 'الشفرة طالعة');
+  } else {
+    const tip = front(digger, 3.2);
+    const toTruck = Math.hypot(tip.x - truck.position.x, tip.z - truck.position.z) < 3.5 && !trip;
+    if (!full) {
+      around(tip, 1.8, i => setY(i, Math.max(-4, pos.getY(i) - 0.6)));
+      full = true;
+      say('خوي فالشاحنة ولا فالأرض');
+    } else {
+      if (toTruck) {
+        cargo.visible = true;
+        if (++filled === 3) trip = 0.001;
+      } else around(tip, 1.8, i => setY(i, pos.getY(i) + 0.6));
+      full = false;
+    }
+    progress();
+  }
+});
 
 function canMove(x, z) {
   if (Math.abs(x) > 75 || Math.abs(z) > 75) return false;
-  const next = { x, z }, now = excavator.position;
-  const blocks = [...rocks.map(o => [o.mesh.position, o.r + 1.3]), ...trucks.map(t => [t.g.position, 3])];
-  // moving away from something close is always allowed
-  return blocks.every(([p, d]) => near(next, p) >= d || near(next, p) > near(now, p));
+  const near = (p, d) => Math.hypot(x - p.x, z - p.z) < d &&
+    Math.hypot(x - p.x, z - p.z) < Math.hypot(me.position.x - p.x, me.position.z - p.z);
+  const other = me === dozer ? digger : dozer;
+  return !trees.some(t => near(t, 2)) && !near(other.position, 3.5) && (trip || !near(truck.position, 3.2));
 }
 
 const desired = new THREE.Vector3();
-const clock = new THREE.Clock();
-let acc = 0;
-
 function update() {
-  if (keys.left) excavator.rotation.y += 0.035;
-  if (keys.right) excavator.rotation.y -= 0.035;
-  const move = (keys.forward ? 0.11 : 0) - (keys.back ? 0.11 : 0);
+  if (keys.left) me.rotation.y += 0.03;
+  if (keys.right) me.rotation.y -= 0.03;
+  const move = (keys.forward ? 0.09 : 0) - (keys.back ? 0.09 : 0);
   if (move) {
-    const next = excavator.position.clone().addScaledVector(heading(), move);
-    if (canMove(next.x, next.z)) excavator.position.copy(next);
+    const next = front(me, move);
+    if (down && move > 0) {
+      let changed = false;
+      for (let i = 0; i < pos.count; i++) {
+        const dx = pos.getX(i) - me.position.x, dz = pos.getZ(i) - me.position.z;
+        const f = dx * Math.cos(me.rotation.y) - dz * Math.sin(me.rotation.y);
+        const s = dx * Math.sin(me.rotation.y) + dz * Math.cos(me.rotation.y);
+        if (f < 0 || f > 3.2 || Math.abs(s) > 2) continue;
+        const extra = pos.getY(i) - grade;
+        const change = extra > 0.02 ? -extra : Math.min(-extra, stored);
+        if (Math.abs(change) < 0.02) continue;
+        stored -= change;
+        setY(i, pos.getY(i) + change);
+        changed = true;
+      }
+      if (changed) progress();
+    }
+    if (height(next.x, next.z) - me.position.y > 0.5) say('الطلعة صعيبة: حفر بالشفرة');
+    else if (canMove(next.x, next.z)) { me.position.x = next.x; me.position.z = next.z; }
   }
-  digTime = Math.max(0, digTime - 0.03);
-  boom.rotation.z = -Math.sin(digTime * Math.PI) * 0.3;
-  trucks.forEach(updateTruck);
-  const h = heading();
-  desired.copy(excavator.position).addScaledVector(h, -9);
-  desired.x += h.z * 4;
-  desired.z -= h.x * 4;
-  desired.y = 7;
-  camera.position.lerp(desired, 0.06);
-  camera.lookAt(excavator.position.x, 0.8, excavator.position.z);
+  for (const g of [dozer, digger]) g.position.y = height(g.position.x, g.position.z);
+  blade.position.y = down ? 0.65 : 1.3;
+  load.visible = full;
+  if (trip) {
+    trip += 0.004;
+    if (trip >= 1) { trip = filled = 0; cargo.visible = false; }
+    else if (trip > 0.5) cargo.visible = false;
+  }
+  const tz = 9 + Math.sin(trip * Math.PI) * 55;
+  truck.position.set(4, height(4, tz), tz);
+  truck.rotation.y = trip > 0.5 ? Math.PI / 2 : -Math.PI / 2;
+
+  desired.set(me.position.x - Math.cos(me.rotation.y) * 10, me.position.y + 8,
+    me.position.z + Math.sin(me.rotation.y) * 10);
+  desired.y = Math.max(desired.y, height(desired.x, desired.z) + 3);
+  camera.position.lerp(desired, 0.07);
+  camera.lookAt(me.position.x, me.position.y + 1, me.position.z);
 }
 
+progress();
+say('هبط الشفرة ⬇ ونقّي الطريق');
+const clock = new THREE.Clock();
+let acc = 0;
 renderer.setAnimationLoop(() => {
   acc += Math.min(clock.getDelta(), 0.1);
   while (acc >= 1 / 60) { update(); acc -= 1 / 60; }
   renderer.render(scene, camera);
 });
-
 window.addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
