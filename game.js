@@ -156,17 +156,7 @@ blade.position.set(2.2, 1.1, 0);
 box(blade, 0, 0, 0, 0.25, 1.3, 3.8, teal);
 for (const s of [-0.9, 0.9]) box(blade, -0.5, -0.2, s, 1, 0.2, 0.2, dark);
 dozer.add(blade);
-// Excavator
 const digger = new THREE.Group();
-tracks(digger);
-box(digger, -0.2, 1.2, 0, 2, 0.7, 1.7, yellow);
-cab(digger, yellow);
-const arm = new THREE.Group();
-arm.position.set(0.7, 1.6, 0.5);
-box(arm, 1, 0.3, 0, 2.2, 0.25, 0.3, yellow).rotation.z = 0.25;
-box(arm, 2.2, -0.2, 0, 0.25, 1.7, 0.25, yellow);
-const load = box(arm, 2.3, -1.2, 0, 0.8, 0.5, 0.8, dark);
-digger.add(arm);
 scene.add(dozer, digger);
 digger.position.set(-4, 0, 9);
 
@@ -186,12 +176,131 @@ const button = document.getElementById('dig');
 const say = t => status.textContent = t;
 let me = dozer, down = false, full = false, grade = 0, stored = 0;
 const keys = {};
-for (const id of ['left', 'right', 'forward', 'back']) {
+for (const id of ['left', 'right', 'forward', 'back', 'lf', 'lb', 'rf', 'rb', 'sl', 'sr']) {
   const b = document.getElementById(id);
   b.addEventListener('pointerdown', e => { e.preventDefault(); keys[id] = true; });
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave'])
     b.addEventListener(ev, () => keys[id] = false);
 }
+// Excavator: looping track links, rotating upper body, 3-joint arm
+digger.userData.treads = [];
+digger.rotation.order = 'YZX';
+const L = 1.3, R = 0.45, LOOP = 4 * L + 2 * Math.PI * R;
+const sides = [-1.1, 1.1].map(z => {
+  box(digger, 0, 0.5, z, 2.5, 0.45, 0.35, dark);
+  const wheels = [-1.3, -0.45, 0.45, 1.3].map(x => {
+    const w = add(digger, new THREE.CylinderGeometry(0.38, 0.38, 0.5, 8), wheelMat, x, 0.5, z);
+    w.rotation.x = Math.PI / 2;
+    return w;
+  });
+  const links = Array.from({ length: 34 }, () => {
+    const l = box(digger, 0, 0, z, 0.2, 0.09, 0.62, dark);
+    box(l, 0, 0.07, 0, 0.07, 0.06, 0.62, wheelMat);
+    return l;
+  });
+  return { links, wheels, phase: 0, v: 0 };
+});
+function roll(side) {
+  side.phase += side.v;
+  side.wheels.forEach(w => w.rotation.y += side.v / R);
+  side.links.forEach((l, i) => {
+    let d = ((side.phase + i * LOOP / side.links.length) % LOOP + LOOP) % LOOP;
+    let x, y, r;
+    if (d < 2 * L) { x = d - L; y = R; r = 0; }
+    else if (d < 2 * L + Math.PI * R) {
+      const a = (d - 2 * L) / R; x = L + R * Math.sin(a); y = R * Math.cos(a); r = -a;
+    } else if (d < 4 * L + Math.PI * R) { x = L - (d - 2 * L - Math.PI * R); y = -R; r = Math.PI; }
+    else {
+      const a = (d - 4 * L - Math.PI * R) / R; x = -L - R * Math.sin(a); y = -R * Math.cos(a); r = Math.PI - a;
+    }
+    l.position.x = x; l.position.y = 0.5 + y; l.rotation.z = r;
+  });
+}
+sides.forEach(roll);
+
+const upper = new THREE.Group();
+digger.add(upper);
+add(upper, new THREE.CylinderGeometry(0.8, 0.8, 0.25, 16), dark, 0, 1.05, 0);
+box(upper, -0.3, 1.55, 0, 2.2, 0.8, 1.9, yellow);
+box(upper, -1.55, 1.55, 0, 0.5, 0.9, 1.9, dark);
+box(upper, 0.15, 2.55, -0.5, 1.1, 1.2, 0.85, glass);
+box(upper, 0.15, 3.2, -0.5, 1.2, 0.12, 0.95, yellow);
+for (const x of [-0.4, 0.7]) for (const z of [-0.93, -0.07]) box(upper, x, 2.55, z, 0.08, 1.2, 0.08, yellow);
+for (const z of [-0.8, -0.2]) box(upper, 0.75, 3.33, z, 0.12, 0.12, 0.18, mat(0xfff3b0));
+box(upper, -1, 2.3, 0.6, 0.15, 0.8, 0.15, dark);
+
+const boom = new THREE.Group(), stick = new THREE.Group(), bucket = new THREE.Group();
+boom.position.set(0.7, 1.7, 0.4);
+stick.position.x = 2.6;
+bucket.position.x = 1.8;
+upper.add(boom); boom.add(stick); stick.add(bucket);
+box(boom, 1.3, 0, 0, 2.7, 0.35, 0.3, yellow);
+box(stick, 0.9, 0, 0, 1.9, 0.24, 0.24, yellow);
+box(bucket, 0.35, -0.35, 0, 0.8, 0.1, 0.85, dark);
+box(bucket, 0, -0.1, 0, 0.1, 0.55, 0.85, dark);
+for (const z of [-0.42, 0.42]) box(bucket, 0.3, -0.18, z, 0.7, 0.4, 0.07, dark);
+for (const z of [-0.3, 0, 0.3]) box(bucket, 0.85, -0.37, z, 0.25, 0.07, 0.1, wheelMat);
+const load = box(bucket, 0.35, -0.12, 0, 0.6, 0.35, 0.72, wood);
+
+// Hydraulic cylinders follow the joints
+const rodGeo = new THREE.CylinderGeometry(0.07, 0.07, 1, 8);
+const rods = [
+  [upper, [1.3, 1.3, 0.4], boom, [1.2, -0.1, 0]],
+  [boom, [1, 0.35, 0], stick, [-0.1, 0.25, 0]],
+  [stick, [0.4, 0.25, 0], bucket, [0, 0.15, 0]]
+].map(r => ({ r, mesh: add(upper, rodGeo, wheelMat, 0, 0, 0) }));
+const UP = new THREE.Vector3(0, 1, 0);
+function updateRods() {
+  digger.updateMatrixWorld(true);
+  for (const { r: [a, pa, b, pb], mesh } of rods) {
+    const p = upper.worldToLocal(a.localToWorld(new THREE.Vector3(...pa)));
+    const d = upper.worldToLocal(b.localToWorld(new THREE.Vector3(...pb))).sub(p);
+    mesh.position.copy(p).addScaledVector(d, 0.5);
+    mesh.scale.y = d.length();
+    mesh.quaternion.setFromUnitVectors(UP, d.normalize());
+  }
+}
+// pose = [boom, stick, bucket]
+const angle = [0.6, -1.7, -0.4];
+let queue = [];
+function updateArm() {
+  [boom, stick, bucket].forEach((g, i) => {
+    if (queue.length) angle[i] += Math.max(-0.03, Math.min(0.03, queue[0][0][i] - angle[i]));
+    g.rotation.z = angle[i];
+  });
+  updateRods();
+  if (queue.length && queue[0][0].every((v, i) => Math.abs(v - angle[i]) < 0.001)) queue.shift()[1]?.();
+}
+const tipPoint = () => bucket.localToWorld(new THREE.Vector3(0.6, 0, 0));
+function fill() {
+  if (queue.length || full) return say(full ? 'السطل عامر' : 'تسنى');
+  queue = [[[0.15, -1.45, 0.1]], [[0.1, -1.6, -1.8], () => {
+    const tip = tipPoint();
+    around(tip, 1.5, i => setY(i, Math.max(-4, pos.getY(i) - 0.6)));
+    for (let n = 0; n < 15; n++) spawn(tip.x, height(tip.x, tip.z) + 0.5, tip.z, 0x6e4a30, 0.12, 0.008);
+    full = true;
+    progress();
+  }], [[0.65, -1.7, -1.8]]];
+}
+function dump() {
+  if (queue.length || !full) return say(full ? 'تسنى' : 'السطل خاوي');
+  queue = [[[0.7, -1.3, -1.8]], [[0.7, -1.3, 0.4], () => {
+    const tip = tipPoint();
+    full = false;
+    for (let n = 0; n < 20; n++) spawn(tip.x, tip.y - 0.3, tip.z, 0x6e4a30, 0, 0.008);
+    if (!trip && Math.hypot(tip.x - truck.position.x, tip.z - truck.position.z) < 2.8) {
+      cargo.visible = true;
+      if (++filled === 3) trip = 0.001;
+      say('تحط فالشاحنة');
+    } else {
+      around(tip, 1.5, i => setY(i, pos.getY(i) + 0.6));
+      progress();
+    }
+  }], [[0.6, -1.7, -0.4]]];
+}
+document.getElementById('fill').addEventListener('pointerdown', fill);
+document.getElementById('dump').addEventListener('pointerdown', dump);
+
 const front = (g, d) => ({
   x: g.position.x + Math.cos(g.rotation.y) * d,
   z: g.position.z - Math.sin(g.rotation.y) * d
@@ -211,9 +320,10 @@ function dumpBlade() {
 }
 
 document.getElementById('swap').addEventListener('pointerdown', () => {
-  if (down) { down = false; dumpBlade(); }
+  if (down) { down = false; dumpBlade(); button.textContent = "⬇"; }
   me = me === dozer ? digger : dozer;
-  button.textContent = me === dozer ? '⬇' : '⛏';
+  document.getElementById('controls').hidden = me !== dozer;
+  document.getElementById('exc').hidden = me === dozer;
   say(me === dozer ? 'الجرافة' : 'الحفارة');
 });
 button.addEventListener('pointerdown', e => {
@@ -223,22 +333,6 @@ button.addEventListener('pointerdown', e => {
     if (down) grade = dozer.position.y; else dumpBlade();
     button.textContent = down ? '⬆' : '⬇';
     say(down ? 'الشفرة هابطة: زيد لقدام' : 'الشفرة طالعة');
-  } else {
-    const tip = front(digger, 3.2);
-    const toTruck = Math.hypot(tip.x - truck.position.x, tip.z - truck.position.z) < 3.5 && !trip;
-    if (!full) {
-      around(tip, 1.8, i => setY(i, Math.max(-4, pos.getY(i) - 0.6)));
-      for (let n = 0; n < 15; n++) spawn(tip.x, height(tip.x, tip.z) + 0.5, tip.z, 0x6e4a30, 0.12, 0.008);
-      full = true;
-      say('خوي فالشاحنة ولا فالأرض');
-    } else {
-      if (toTruck) {
-        cargo.visible = true;
-        if (++filled === 3) trip = 0.001;
-      } else around(tip, 1.8, i => setY(i, pos.getY(i) + 0.6));
-      full = false;
-    }
-    progress();
   }
 });
 
@@ -253,10 +347,24 @@ function canMove(x, z) {
 const desired = new THREE.Vector3();
 let speed = 0, ticks = 0;
 function update() {
-  if (keys.left) me.rotation.y += 0.03;
-  if (keys.right) me.rotation.y -= 0.03;
+  const exc = me === digger;
+  if (!exc && keys.left) me.rotation.y += 0.03;
+  if (!exc && keys.right) me.rotation.y -= 0.03;
+  // excavator: one lever per track
+  const want = [(keys.lf ? 1 : 0) - (keys.lb ? 1 : 0), (keys.rf ? 1 : 0) - (keys.rb ? 1 : 0)];
+  sides.forEach((t, i) => {
+    t.v += ((exc ? want[i] * 0.06 : 0) - t.v) * 0.08;
+    if (Math.abs(t.v) < 0.002 && !want[i]) t.v = 0;
+    roll(t);
+  });
+  if (exc) {
+    me.rotation.y += (sides[1].v - sides[0].v) / 2.2;
+    upper.rotation.y += ((keys.sl ? 1 : 0) - (keys.sr ? 1 : 0)) * 0.02;
+  }
+  updateArm();
   // heavy machine: speeds up and stops gradually
   speed += ((keys.forward ? 0.09 : 0) - (keys.back ? 0.07 : 0) - speed) * 0.05;
+  if (exc) speed = (sides[0].v + sides[1].v) / 2;
   const move = Math.abs(speed) > 0.004 ? speed : 0;
   if (move) {
     const next = front(me, move);
@@ -288,7 +396,7 @@ function update() {
     const f = front(g, 1.4), b = front(g, -1.4);
     g.rotation.z += (Math.atan2(height(f.x, f.z) - height(b.x, b.z), 2.8) - g.rotation.z) * 0.1;
   }
-  const turning = keys.left || keys.right;
+  const turning = exc ? sides[0].v || sides[1].v : keys.left || keys.right;
   if (move || turning) for (const t of me.userData.treads) {
     t.position.x -= move || 0.04;
     if (t.position.x < -1.6) t.position.x += 3.6;
