@@ -9,8 +9,9 @@
 body { overflow:hidden; background:#91b8d2; font-family:Arial,sans-serif; touch-action:none; user-select:none; -webkit-user-select:none; }
 #game { width:100vw; height:100vh; }
 #hud { position:absolute; top:40px; left:12px; color:#fff; background:#142b32dd; padding:12px 18px; border-radius:12px; font-weight:bold; }
-#controls { position:absolute; bottom:25px; left:0; right:0; display:flex; justify-content:space-around; }
-button { border:2px solid #ffffff88; border-radius:15px; padding:18px 8px; background:#263c43dd; color:#fff; font-size:18px; font-weight:bold; min-width:70px; touch-action:none; }
+#controls { position:absolute; bottom:25px; left:0; right:0; display:flex; justify-content:space-between; align-items:center; padding:0 max(12px,env(safe-area-inset-left)); }
+.g { display:flex; gap:8px; }
+button { border:2px solid #ffffff88; border-radius:15px; padding:18px 8px; background:#263c43dd; color:#fff; font-size:18px; font-weight:bold; min-width:clamp(52px,15vw,80px); touch-action:none; }
 #dig { background:#e6a51c; color:#222; }
 #swap { position:absolute; top:40px; right:12px; }
 </style>
@@ -20,11 +21,9 @@ button { border:2px solid #ffffff88; border-radius:15px; padding:18px 8px; backg
 <div id="hud">ROAD VILLAGE 3D<br><span id="status">Construction Site</span><br><span id="score"></span></div>
 <button id="swap">🔄</button>
 <div id="controls">
-  <button id="left">◀</button>
-  <button id="forward">▲</button>
+  <div class="g"><button id="left">◀</button><button id="right">▶</button></div>
   <button id="dig">⬇</button>
-  <button id="back">▼</button>
-  <button id="right">▶</button>
+  <div class="g"><button id="back">▼</button><button id="forward">▲</button></div>
 </div>
 <script type="module" src="./game.js"></script>
 </body>
