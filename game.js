@@ -11,7 +11,12 @@ document.getElementById('game').appendChild(renderer.domElement);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x6b5038, 1.8));
 const sun = new THREE.DirectionalLight(0xffffff, 2.2);
 sun.position.set(20, 30, 10);
-scene.add(sun);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -25, right: 25, top: 25, bottom: -25 });
+scene.add(sun, sun.target);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const mat = color => new THREE.MeshStandardMaterial({ color, flatShading: true });
 const teal = mat(0x17a08c), yellow = mat(0xe6a51c), dark = mat(0x25282b),
@@ -19,6 +24,7 @@ const teal = mat(0x17a08c), yellow = mat(0xe6a51c), dark = mat(0x25282b),
 function add(p, geo, m, x, y, z) {
   const o = new THREE.Mesh(geo, m);
   o.position.set(x, y, z);
+  o.castShadow = o.receiveShadow = true;
   p.add(o);
   return o;
 }
@@ -52,6 +58,7 @@ function paint(i) {
 for (let i = 0; i < pos.count; i++) paint(i);
 add(scene, geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true }), 0, 0, 0)
   .frustumCulled = false;
+scene.children[scene.children.length - 1].castShadow = false;
 
 function height(x, z) {
   const fx = Math.min(SEG - 0.001, Math.max(0, (x + SIZE / 2) / STEP));
@@ -83,8 +90,56 @@ for (let n = 0; n < 90; n++) {
   trees.push({ x, z });
 }
 
+const wheelMat = mat(0x55595c);
+
+// Smoke and flying dirt
+const bits = [];
+const bitGeo = new THREE.DodecahedronGeometry(0.16);
+function spawn(x, y, z, color, vy, gravity) {
+  if (bits.length > 80) return;
+  const m = new THREE.Mesh(bitGeo, new THREE.MeshBasicMaterial({ color, transparent: true }));
+  m.position.set(x + Math.random() - 0.5, y, z + Math.random() - 0.5);
+  scene.add(m);
+  bits.push({ m, vy, gravity, life: 1 });
+}
+function updateBits() {
+  for (let i = bits.length - 1; i >= 0; i--) {
+    const b = bits[i];
+    b.vy -= b.gravity;
+    b.m.position.y += b.vy;
+    b.m.material.opacity = b.life;
+    if (!b.gravity) b.m.scale.multiplyScalar(1.015);
+    b.life -= 0.02;
+    if (b.life <= 0) { scene.remove(b.m); b.m.material.dispose(); bits.splice(i, 1); }
+  }
+}
+
+// Engine sound starts with the first touch
+let engine;
+addEventListener('pointerdown', () => {
+  if (engine) return engine.ctx.resume();
+  const ctx = new AudioContext(), osc = ctx.createOscillator(),
+    filter = ctx.createBiquadFilter(), gain = ctx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.value = 40;
+  filter.frequency.value = 220;
+  gain.gain.value = 0.08;
+  osc.connect(filter).connect(gain).connect(ctx.destination);
+  osc.start();
+  engine = { ctx, osc, gain };
+});
+
 function tracks(g) {
-  for (const s of [-1.1, 1.1]) box(g, 0, 0.45, s, 3.2, 0.8, 0.55, dark);
+  g.userData.treads = [];
+  for (const s of [-1.1, 1.1]) {
+    box(g, 0, 0.45, s, 3.2, 0.8, 0.55, dark);
+    for (let i = 0; i < 9; i++)
+      g.userData.treads.push(box(g, -1.6 + i * 0.4, 0.9, s, 0.18, 0.12, 0.65, wheelMat));
+  }
+  for (const s of [-1.1, 1.1]) for (const x of [-1.2, 0, 1.2])
+    add(g, new THREE.CylinderGeometry(0.32, 0.32, 0.62, 12), wheelMat, x, 0.45, s).rotation.x = Math.PI / 2;
+  box(g, 0.5, 2.4, -0.45, 0.18, 1, 0.18, dark);
+  g.rotation.order = 'YZX';
 }
 function cab(g, m) {
   box(g, -0.6, 2.1, 0, 1.3, 1.4, 1.3, glass);
@@ -173,6 +228,7 @@ button.addEventListener('pointerdown', e => {
     const toTruck = Math.hypot(tip.x - truck.position.x, tip.z - truck.position.z) < 3.5 && !trip;
     if (!full) {
       around(tip, 1.8, i => setY(i, Math.max(-4, pos.getY(i) - 0.6)));
+      for (let n = 0; n < 15; n++) spawn(tip.x, height(tip.x, tip.z) + 0.5, tip.z, 0x6e4a30, 0.12, 0.008);
       full = true;
       say('خوي فالشاحنة ولا فالأرض');
     } else {
@@ -195,10 +251,13 @@ function canMove(x, z) {
 }
 
 const desired = new THREE.Vector3();
+let speed = 0, ticks = 0;
 function update() {
   if (keys.left) me.rotation.y += 0.03;
   if (keys.right) me.rotation.y -= 0.03;
-  const move = (keys.forward ? 0.09 : 0) - (keys.back ? 0.09 : 0);
+  // heavy machine: speeds up and stops gradually
+  speed += ((keys.forward ? 0.09 : 0) - (keys.back ? 0.07 : 0) - speed) * 0.05;
+  const move = Math.abs(speed) > 0.004 ? speed : 0;
   if (move) {
     const next = front(me, move);
     if (down && move > 0) {
@@ -215,12 +274,38 @@ function update() {
         setY(i, pos.getY(i) + change);
         changed = true;
       }
-      if (changed) progress();
+      if (changed) {
+        progress();
+        const t = front(me, 2.7);
+        spawn(t.x, me.position.y + 0.4, t.z, 0x6e4a30, 0.1, 0.008);
+      }
     }
     if (height(next.x, next.z) - me.position.y > 0.5) say('الطلعة صعيبة: حفر بالشفرة');
     else if (canMove(next.x, next.z)) { me.position.x = next.x; me.position.z = next.z; }
   }
-  for (const g of [dozer, digger]) g.position.y = height(g.position.x, g.position.z);
+  for (const g of [dozer, digger]) {
+    g.position.y = height(g.position.x, g.position.z);
+    const f = front(g, 1.4), b = front(g, -1.4);
+    g.rotation.z += (Math.atan2(height(f.x, f.z) - height(b.x, b.z), 2.8) - g.rotation.z) * 0.1;
+  }
+  const turning = keys.left || keys.right;
+  if (move || turning) for (const t of me.userData.treads) {
+    t.position.x -= move || 0.04;
+    if (t.position.x < -1.6) t.position.x += 3.6;
+    if (t.position.x > 2) t.position.x -= 3.6;
+  }
+  const working = move || turning;
+  if (++ticks % (working ? 6 : 20) === 0) {
+    const e = front(me, 0.5);
+    spawn(e.x, me.position.y + 3, e.z, 0x777777, 0.03, 0);
+  }
+  if (engine) {
+    engine.osc.frequency.value += ((working ? 70 : 40) - engine.osc.frequency.value) * 0.05;
+    engine.gain.gain.value = document.hidden ? 0 : 0.08;
+  }
+  updateBits();
+  sun.position.set(me.position.x + 15, me.position.y + 25, me.position.z + 8);
+  sun.target.position.copy(me.position);
   blade.position.y = down ? 0.65 : 1.3;
   load.visible = full;
   if (trip) {
