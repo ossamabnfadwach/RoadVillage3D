@@ -46,6 +46,21 @@ for (let i = 0; i < pos.count; i++) {
     hill(x, z, 25, 0, 4, 8) + hill(x, z, 45, 20, 8, 14) + hill(x, z, -35, -30, 7, 15));
 }
 const c = new THREE.Color();
+const canvas = document.createElement('canvas');
+canvas.width = canvas.height = 256;
+const ctx = canvas.getContext('2d');
+ctx.fillStyle = '#d8d8d8';
+ctx.fillRect(0, 0, 256, 256);
+for (let n = 0; n < 5000; n++) {
+  const v = 140 + Math.random() * 115;
+  ctx.fillStyle = `rgb(${v},${v},${v})`;
+  ctx.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 3, 1 + Math.random() * 3);
+}
+const grain = new THREE.CanvasTexture(canvas);
+grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+grain.repeat.set(28, 28);
+grain.colorSpace = THREE.SRGBColorSpace;
+let dirty = true;
 function paint(i) {
   const road = isRoad(i), y = pos.getY(i);
   if (road && Math.abs(y) < 0.25) c.set(0x45484b);
@@ -56,7 +71,7 @@ function paint(i) {
   colors.setXYZ(i, c.r, c.g, c.b);
 }
 for (let i = 0; i < pos.count; i++) paint(i);
-add(scene, geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true }), 0, 0, 0)
+add(scene, geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, bumpMap: grain, bumpScale: 2, roughness: 1 }), 0, 0, 0)
   .frustumCulled = false;
 scene.children[scene.children.length - 1].castShadow = false;
 
@@ -102,16 +117,17 @@ function clod(i) {
 // Steep soil slides down until the pile is stable
 const loose = new Set();
 function settle() {
-  let budget = 120, moved = false;
+  let budget = 250, moved = false;
   for (const i of loose) {
     if (!budget--) break;
     loose.delete(i);
-    for (const j of [i - 1, i + 1, i - N, i + N]) {
+    for (const j of [i - 1, i + 1, i - N, i + N, i - N - 1, i + N + 1]) {
       if (j < 0 || j >= pos.count) continue;
-      const extra = pos.getY(i) - pos.getY(j) - 0.9;
-      if (extra <= 0.05) continue;
-      setY(i, pos.getY(i) - extra / 2);
-      setY(j, pos.getY(j) + extra / 2);
+      const extra = pos.getY(i) - pos.getY(j) - 0.7;
+      if (extra <= 0.03) continue;
+      setY(i, pos.getY(i) - extra / 4);
+      setY(j, pos.getY(j) + extra / 4);
+      loose.add(i);
       moved = true;
     }
   }
@@ -120,6 +136,7 @@ function settle() {
 
 function setY(i, y) {
   loose.add(i);
+  dirty = true;
   pos.setY(i, y);
   dug[i] = 1;
   paint(i);
@@ -272,27 +289,48 @@ sides.forEach(roll);
 
 const upper = new THREE.Group();
 digger.add(upper);
-add(upper, new THREE.CylinderGeometry(0.8, 0.8, 0.25, 16), dark, 0, 1.05, 0);
-box(upper, -0.3, 1.55, 0, 2.2, 0.8, 1.9, yellow);
-box(upper, -1.55, 1.55, 0, 0.5, 0.9, 1.9, dark);
-box(upper, 0.15, 2.55, -0.5, 1.1, 1.2, 0.85, glass);
-box(upper, 0.15, 3.2, -0.5, 1.2, 0.12, 0.95, yellow);
-for (const x of [-0.4, 0.7]) for (const z of [-0.93, -0.07]) box(upper, x, 2.55, z, 0.08, 1.2, 0.08, yellow);
-for (const z of [-0.8, -0.2]) box(upper, 0.75, 3.33, z, 0.12, 0.12, 0.18, mat(0xfff3b0));
-box(upper, -1, 2.3, 0.6, 0.15, 0.8, 0.15, dark);
+const paintY = new THREE.MeshStandardMaterial({ color: 0xf0a80c, roughness: 0.4, metalness: 0.25 });
+const windowMat = new THREE.MeshStandardMaterial({ color: 0x9cc3dd, roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.45 });
+// bevelled side profile extruded to a given width
+function plate(p, pts, width, m, z = 0) {
+  const shape = new THREE.Shape(pts.map(a => new THREE.Vector2(...a)));
+  const g = new THREE.ExtrudeGeometry(shape, { depth: width, bevelSize: 0.04, bevelThickness: 0.04, bevelSegments: 2 });
+  return add(p, g.translate(0, 0, -width / 2), m, 0, 0, z);
+}
+add(upper, new THREE.CylinderGeometry(0.85, 0.85, 0.22, 24), dark, 0, 1.05, 0);
+plate(upper, [[-1.4, 1.15], [1.1, 1.15], [1.1, 1.55], [-1.4, 1.55]], 1.9, paintY);
+plate(upper, [[-1.4, 1.55], [-0.45, 1.55], [-0.45, 2.15], [-0.7, 2.25], [-1.4, 2.2]], 1.85, paintY);
+plate(upper, [[-1.95, 1.2], [-1.4, 1.15], [-1.4, 2.2], [-1.75, 2.15], [-1.95, 1.8]], 1.95, dark);
+plate(upper, [[-0.4, 1.55], [1, 1.55], [0.9, 3], [-0.25, 3.05]], 0.75, windowMat, -0.55);
+plate(upper, [[-0.35, 3.05], [0.95, 3], [0.95, 3.14], [-0.35, 3.2]], 0.95, paintY, -0.55);
+for (const z of [-0.95, -0.15]) {
+  for (const [x, lean] of [[-0.35, -0.08], [0.95, 0.07]]) box(upper, x, 2.3, z, 0.08, 1.5, 0.08, dark).rotation.z = lean;
+}
+box(upper, 0, 1.85, -0.55, 0.35, 0.6, 0.4, dark);                 // seat
+box(upper, 0.05, 2.3, -0.55, 0.3, 0.45, 0.35, mat(0x2b5fa8));     // driver
+add(upper, new THREE.SphereGeometry(0.17, 12, 8), mat(0xc99470), 0.05, 2.68, -0.55);
+add(upper, new THREE.SphereGeometry(0.2, 12, 6, 0, 7, 0, 1.6), mat(0xffffff), 0.05, 2.72, -0.55);
+for (let i = 0; i < 6; i++) box(upper, -1.3 + i * 0.13, 1.85, 0.96, 0.05, 0.45, 0.03, dark); // vents
+for (const x of [-1.3, -0.5, 0.3]) box(upper, x, 2.45, 0.9, 0.05, 0.5, 0.05, wheelMat);      // handrail
+box(upper, -0.5, 2.7, 0.9, 1.65, 0.05, 0.05, wheelMat);
+add(upper, new THREE.CylinderGeometry(0.09, 0.11, 0.8, 12), dark, -1.1, 2.6, 0.55);
+add(upper, new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff8a00 }), 0.3, 3.28, -0.55);
 
 const boom = new THREE.Group(), stick = new THREE.Group(), bucket = new THREE.Group();
 boom.position.set(0.7, 1.7, 0.4);
 stick.position.x = 2.6;
 bucket.position.x = 1.8;
 upper.add(boom); boom.add(stick); stick.add(bucket);
-box(boom, 1.3, 0, 0, 2.7, 0.35, 0.3, yellow);
-box(stick, 0.9, 0, 0, 1.9, 0.24, 0.24, yellow);
-box(bucket, 0.35, -0.35, 0, 0.8, 0.1, 0.85, dark);
-box(bucket, 0, -0.1, 0, 0.1, 0.55, 0.85, dark);
-for (const z of [-0.42, 0.42]) box(bucket, 0.3, -0.18, z, 0.7, 0.4, 0.07, dark);
-for (const z of [-0.3, 0, 0.3]) box(bucket, 0.85, -0.37, z, 0.25, 0.07, 0.1, wheelMat);
-const load = box(bucket, 0.35, -0.12, 0, 0.6, 0.35, 0.72, wood);
+plate(boom, [[-0.2, -0.22], [0.5, -0.1], [1.35, 0.3], [2.65, -0.12], [2.68, 0.1], [1.4, 0.68], [0.3, 0.3], [-0.15, 0.22]], 0.28, paintY);
+plate(stick, [[-0.4, 0.12], [0, -0.22], [1.82, -0.09], [1.85, 0.09], [0.1, 0.25], [-0.35, 0.32]], 0.22, paintY);
+const shell = [[-0.05, 0.12], [-0.14, -0.2], [0.05, -0.44], [0.45, -0.5], [0.85, -0.37]];
+plate(bucket, [...shell, ...shell.map(([x, y]) => [x * 0.85 + 0.05, y * 0.85 + 0.02]).reverse()], 0.85, dark);
+for (const z of [-0.43, 0.43]) plate(bucket, shell, 0.05, dark, z);
+for (const z of [-0.3, 0, 0.3]) add(bucket, new THREE.ConeGeometry(0.06, 0.28, 6), wheelMat, 0.95, -0.34, z).rotation.z = -1.35;
+for (const [g, x] of [[boom, 0], [stick, 0], [bucket, 0], [boom, 2.6]])
+  add(g, new THREE.CylinderGeometry(0.11, 0.11, 0.42, 12), wheelMat, x, 0, 0).rotation.x = Math.PI / 2;
+const load = add(bucket, new THREE.DodecahedronGeometry(0.4, 1), wood, 0.33, -0.17, 0);
+load.scale.set(1, 0.6, 0.95);
 
 // Hydraulic cylinders follow the joints
 const rodGeo = new THREE.CylinderGeometry(0.07, 0.07, 1, 8);
@@ -323,12 +361,24 @@ function updateArm() {
   updateRods();
   if (queue.length && queue[0][0].every((v, i) => Math.abs(v - angle[i]) < 0.001)) queue.shift()[1]?.();
 }
+// smooth bowl or mound: strongest in the middle
+const soft = (p, r, amount) => around(p, r, i => {
+  const k = 1 - Math.hypot(pos.getX(i) - p.x, pos.getZ(i) - p.z) / r;
+  setY(i, Math.max(-4, pos.getY(i) + amount * k));
+});
+let pour = null;
+function updatePour() {
+  if (!pour) return;
+  soft(pour.tip, 2.2, 1 / 45);
+  spawn(pour.tip.x, height(pour.tip.x, pour.tip.z) + 1.5, pour.tip.z, 0x6e4a30, -0.05, 0.006);
+  if (!--pour.left) { pour = null; progress(); }
+}
 const tipPoint = () => bucket.localToWorld(new THREE.Vector3(0.6, 0, 0));
 function fill() {
   if (queue.length || full) return say(full ? 'السطل عامر' : 'تسنى');
   queue = [[[0.15, -1.45, 0.1]], [[0.1, -1.6, -1.8], () => {
     const tip = tipPoint();
-    around(tip, 1.5, i => setY(i, Math.max(-4, pos.getY(i) - 0.6)));
+    soft(tip, 2.2, -1);
     for (let n = 0; n < 15; n++) spawn(tip.x, height(tip.x, tip.z) + 0.5, tip.z, 0x6e4a30, 0.12, 0.008);
     full = true;
     progress();
@@ -345,8 +395,7 @@ function dump() {
       if (++filled === 3) trip = 0.001;
       say('تحط فالشاحنة');
     } else {
-      around(tip, 1.5, i => setY(i, pos.getY(i) + 0.6));
-      progress();
+      pour = { tip, left: 45 };
     }
   }], [[0.6, -1.7, -0.4]]];
 }
@@ -464,6 +513,8 @@ function update() {
     engine.gain.gain.value = document.hidden ? 0 : 0.08;
   }
   updateBits();
+  updatePour();
+  if (dirty) { geo.computeVertexNormals(); dirty = false; }
   if (settle() && ticks % 20 === 0) progress();
   sun.position.set(me.position.x + 15, me.position.y + 25, me.position.z + 8);
   sun.target.position.copy(me.position);
