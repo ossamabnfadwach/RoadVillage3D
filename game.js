@@ -417,7 +417,7 @@ function updatePour() {
   spawn(pour.tip.x, height(pour.tip.x, pour.tip.z) + 1.5, pour.tip.z, 0x6e4a30, -0.05, 0.006);
   if (!--pour.left) { pour = null; progress(); }
 }
-const tipPoint = () => bucket.localToWorld(new THREE.Vector3(0.6, 0, 0));
+const tipPoint = () => bucket.localToWorld(new THREE.Vector3(0.95, -0.34, 0));
 function fill() {
   if (queue.length || full) return say(full ? 'السطل عامر' : 'تسنى');
   queue = [[[0.15, -1.45, 0.1]], [[0.1, -1.6, -1.8], () => {
