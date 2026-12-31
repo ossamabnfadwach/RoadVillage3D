@@ -239,7 +239,12 @@ function build(name, parent, bucketGroup) {
 }
 const blade = new THREE.Group();
 dozer.add(blade);
-build('loader', dozer, blade);
+const tilt = new THREE.Group(), tiltInner = new THREE.Group();
+tilt.position.set(1.6, 0.6, 0);
+tiltInner.position.set(-1.6, -0.6, 0);
+tilt.add(tiltInner);
+blade.add(tilt);
+build('loader', dozer, tiltInner);
 dozer.userData.treads = [];
 dozer.rotation.order = 'YZX';
 const digger = new THREE.Group();
@@ -286,7 +291,44 @@ function stick(el, value, vertical) {
   }, () => { value.x = value.y = 0; show(); });
 }
 stick($('joyL'), inp.L); stick($('joyR'), inp.R);
-stick($('levL'), inp.lL, true); stick($('levR'), inp.lR, true);
+// excavator arrows: one button, one movement
+for (const el of document.querySelectorAll('#exc button')) {
+  const { a, k, v } = el.dataset;
+  touch(el, () => inp[a][k] = +v, () => inp[a][k] = 0);
+}
+// picture on every button: what moves and which way
+const path = (d, color, w) => `<path d="${d}" stroke="${color}" stroke-width="${w}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+const arm = path('M6 36L18 14L32 18L36 30', '#f2b21b', 4);
+const soil = d => `<path d="${d}" fill="#a8683a"/>`;
+const go = d => path(d, '#4fe08a', 3.5);
+const scoop = path('M14 12Q10 30 30 30L42 18', '#fff', 4);
+const pictures = {
+  'L x -1': ['يسار', path('M10 30H38', '#f2b21b', 8) + go('M38 16Q24 2 10 16M10 16l1-9M10 16l9 0')],
+  'L x 1': ['يمين', path('M10 30H38', '#f2b21b', 8) + go('M10 16Q24 2 38 16M38 16l-1-9M38 16l-9 0')],
+  'L y 1': ['جر', arm + go('M46 36H24M24 36l6-5M24 36l6 5')],
+  'L y -1': ['مد', arm + go('M22 37H46M46 37l-6-5M46 37l-6 5')],
+  'R y 1': ['طلع', arm + go('M43 28V5M43 5l-5 7M43 5l5 7')],
+  'R y -1': ['هبط', arm + go('M43 5V28M43 28l-5-7M43 28l5-7')],
+  'R x -1': ['عمر', soil('M15 17L33 17L30 28L18 27Z') + scoop + go('M44 36Q48 14 34 5M34 5l9 0M34 5l3 8')],
+  'R x 1': ['خوي', path('M10 8L30 8Q38 22 24 28', '#fff', 4) + soil('M27 24l8 5-7 3zM34 33l7 4-8 2zM22 34l6 3-7 3z') + go('M42 8V30M42 30l-5-7M42 30l5-7')]
+};
+for (const el of document.querySelectorAll('#exc button')) {
+  const { a, k, v } = el.dataset;
+  const picture = pictures[`${a} ${k} ${v}`];
+  if (picture) el.innerHTML = `<svg viewBox="0 0 50 42" width="48" height="40">${picture[1]}</svg><span style="font-size:11px">${picture[0]}</span>`;
+}
+// small drawing showing which part each pair of arrows moves
+for (const el of document.querySelectorAll('#exc i')) {
+  const on = part => el.dataset.p === part ? '#f2b21b' : '#76828a';
+  const line = (part, d, w) => `<path d="${d}" stroke="${on(part)}" stroke-width="${w}" fill="none" stroke-linejoin="round"/>`;
+  el.innerHTML = `<svg viewBox="0 0 62 42" width="62" height="42">` +
+    line(el.dataset.p === 'trackR' ? 'trackR' : 'trackL', 'M5 36H33', 8) +
+    line('swing', 'M8 27H30V16H20V27', 5) +
+    line('boom', 'M28 24L38 7L47 11', 5) +
+    line('stick', 'M47 11L53 27', 4) +
+    line('bucket', 'M53 27L58 34L47 36Z', 3) +
+    (el.dataset.p === 'swing' ? line('swing', 'M6 12Q18 0 31 9M31 9l-6 0M31 9l-1-6', 2) : '') + '</svg>';
+}
 touch($('wheel'), e => {
   const r = $('wheel').getBoundingClientRect();
   inp.wheel = clamp((e.clientX - r.left - r.width / 2) / 60);
@@ -403,7 +445,7 @@ const angle = [0.6, -1.7, -0.4];
 const limit = [[-0.1, 1.1], [-2.4, -0.6], [-2.0, 0.8]];
 function updateArm() {
   const on = me === digger;
-  const delta = on ? [inp.R.y * 0.016, -inp.L.y * 0.018, inp.R.x * 0.03] : [0, 0, 0];
+  const delta = on ? [inp.R.y * 0.012, -inp.L.y * 0.014, inp.R.x * 0.022] : [0, 0, 0];
   [boom, stick_, bucket].forEach((g, i) => {
     angle[i] = Math.max(limit[i][0], Math.min(limit[i][1], angle[i] + delta[i]));
     g.rotation.z = angle[i];
@@ -411,7 +453,7 @@ function updateArm() {
   updateRods();
   if (!on) return;
   const tip = tipPoint();
-  if (!full && delta[2] < 0 && tip.y - height(tip.x, tip.z) < 0.7) {
+  if (!full && delta[2] < 0 && !inp.L.x && !speed && tip.y - height(tip.x, tip.z) < 0.5) {
     soft(tip, 2.2, -1);
     for (let n = 0; n < 12; n++) spawn(tip.x, tip.y + 0.3, tip.z, 0x6e4a30, 0.1, 0.008);
     full = true;
@@ -482,6 +524,7 @@ function update() {
   const exc = me === digger, lorry = me === truck;
   if (me === dozer) {
     me.rotation.y -= inp.L.x * 0.03;
+    tilt.rotation.z = Math.max(-0.6, Math.min(0.7, tilt.rotation.z + inp.R.x * 0.02));
     if (inp.R.y > 0.6 && !down) { down = true; grade = me.position.y; say('السطل هابط'); }
     if (inp.R.y < -0.6 && down) { down = false; dumpBlade(); say('السطل طالع'); }
   }
@@ -493,7 +536,7 @@ function update() {
   });
   if (exc) {
     me.rotation.y += (sides[1].v - sides[0].v) / 2.2;
-    upper.rotation.y -= inp.L.x * 0.022;
+    upper.rotation.y -= inp.L.x * 0.016;
   }
   updateArm();
   // heavy machine: speeds up and stops gradually
@@ -588,7 +631,7 @@ function update() {
 
 progress();
 truck.position.set(4, 0, 9);
-say('العصا اليمنى لتحت: هبط السطل');
+say('مرحبا فالورش');
 const clock = new THREE.Clock();
 let acc = 0;
 renderer.setAnimationLoop(() => {
