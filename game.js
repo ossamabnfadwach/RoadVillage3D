@@ -245,6 +245,10 @@ tiltInner.position.set(-1.6, -0.6, 0);
 tilt.add(tiltInner);
 blade.add(tilt);
 build('loader', dozer, tiltInner);
+// soil carried inside the bucket
+const heap = add(tiltInner, new THREE.DodecahedronGeometry(0.75, 1), wood, 2.0, 0.55, 0);
+heap.visible = false;
+const CAP = 3;
 dozer.userData.treads = [];
 dozer.rotation.order = 'YZX';
 const digger = new THREE.Group();
@@ -454,7 +458,7 @@ function updateArm() {
   if (!on) return;
   const tip = tipPoint();
   if (!full && delta[2] < 0 && !inp.L.x && !speed && tip.y - height(tip.x, tip.z) < 0.5) {
-    soft(tip, 2.2, -1);
+    soft(tip, 1.6, -0.6);
     for (let n = 0; n < 12; n++) spawn(tip.x, tip.y + 0.3, tip.z, 0x6e4a30, 0.1, 0.008);
     full = true;
     say('السطل عامر');
@@ -465,7 +469,7 @@ function updateArm() {
     const t = front(truck, -0.7);
     if (Math.hypot(tip.x - t.x, tip.z - t.z) < 2.2 && filled < 5) {
       filled++;
-      say(`الشاحنة: ${filled}/5`);
+      say(`الشاحنة: ${Math.ceil(filled)}/5`);
     } else pour = { tip, left: 45 };
   }
 }
@@ -477,7 +481,7 @@ const soft = (p, r, amount) => around(p, r, i => {
 let pour = null;
 function updatePour() {
   if (!pour) return;
-  soft(pour.tip, 2.2, 1 / 45);
+  soft(pour.tip, 1.6, 0.6 / 45);
   spawn(pour.tip.x, height(pour.tip.x, pour.tip.z) + 1.5, pour.tip.z, 0x6e4a30, -0.05, 0.006);
   if (!--pour.left) { pour = null; progress(); }
 }
@@ -502,7 +506,7 @@ function dumpBlade() {
 
 const rigs = [dozer, digger, truck], names = ['الشارجور', 'الحفارة', 'الشاحنة'];
 $('swap').onclick = () => {
-  if (down) { down = false; dumpBlade(); }
+  down = false;
   const i = (rigs.indexOf(me) + 1) % 3;
   me = rigs[i];
   speed = 0;
@@ -525,8 +529,16 @@ function update() {
   if (me === dozer) {
     me.rotation.y -= inp.L.x * 0.03;
     tilt.rotation.z = Math.max(-0.6, Math.min(0.7, tilt.rotation.z + inp.R.x * 0.02));
+    if (stored > 0 && tilt.rotation.z < -0.3) {
+      const amount = Math.min(stored, 0.05), p = front(me, 3), t = front(truck, -0.7);
+      stored -= amount;
+      if (stored < 0.02) stored = 0;
+      spawn(p.x, me.position.y + 1, p.z, 0x6e4a30, 0, 0.008);
+      if (!down && filled < 5 && Math.hypot(p.x - t.x, p.z - t.z) < 2.5) filled = Math.min(5, filled + amount / CAP * 2);
+      else soft(p, 1.8, amount / 1.9);
+    }
     if (inp.R.y > 0.6 && !down) { down = true; grade = me.position.y; say('السطل هابط'); }
-    if (inp.R.y < -0.6 && down) { down = false; dumpBlade(); say('السطل طالع'); }
+    if (inp.R.y < -0.6 && down) { down = false; say('السطل طالع'); }
   }
   const want = [-inp.lL.y, -inp.lR.y];
   sides.forEach((t, i) => {
@@ -550,24 +562,26 @@ function update() {
   const move = Math.abs(speed) > 0.004 ? speed : 0;
   if (move) {
     const next = front(me, move);
-    if (down && move > 0) {
+    if (me === dozer && down && move > 0) {
+      // only the soil in front of the bucket, a thin layer at a time, until it is full
       let changed = false;
-      for (let i = 0; i < pos.count; i++) {
+      for (let i = 0; i < pos.count && stored < CAP; i++) {
         const dx = pos.getX(i) - me.position.x, dz = pos.getZ(i) - me.position.z;
         const f = dx * Math.cos(me.rotation.y) - dz * Math.sin(me.rotation.y);
-        const s = dx * Math.sin(me.rotation.y) + dz * Math.cos(me.rotation.y);
-        if (f < 0 || f > 3.2 || Math.abs(s) > 2) continue;
-        const extra = pos.getY(i) - grade;
-        const change = extra > 0.02 ? -extra : Math.min(-extra, stored);
-        if (Math.abs(change) < 0.02) continue;
-        stored -= change;
-        setY(i, pos.getY(i) + change);
+        const side = dx * Math.sin(me.rotation.y) + dz * Math.cos(me.rotation.y);
+        if (f < 1 || f > 3 || Math.abs(side) > 1.4) continue;
+        const cut = Math.min(pos.getY(i) - grade, 0.08, CAP - stored);
+        if (cut < 0.02) continue;
+        stored += cut;
+        setY(i, pos.getY(i) - cut);
         changed = true;
       }
       if (changed) {
+        speed *= 0.97;
         progress();
-        const t = front(me, 2.7);
-        spawn(t.x, me.position.y + 0.4, t.z, 0x6e4a30, 0.1, 0.008);
+        const t = front(me, 2.6);
+        spawn(t.x, me.position.y + 0.4, t.z, 0x6e4a30, 0.08, 0.008);
+        if (stored >= CAP - 0.02) say('السطل عامر: طلعو وخويه ◀');
       }
     }
     if (height(next.x, next.z) - me.position.y > 0.5) say('الطلعة صعيبة: حفر بالشفرة');
@@ -602,13 +616,15 @@ function update() {
   blade.position.y = down ? 0 : 0.7;
   wheels.loader.forEach(w => w.rotation.z -= move / 0.66);
   load.visible = full;
+  heap.visible = stored > 0;
+  heap.scale.set(0.5 + stored / CAP * 0.5, 0.25 + stored / CAP * 0.5, 1.1);
   if (lorry) wheels.truck.forEach(w => w.rotation.z -= move / 0.58);
   bed.rotation.z = Math.max(0, Math.min(0.85, bed.rotation.z + (inp.up - inp.dn) * 0.012));
   if (bed.rotation.z > 0.5 && filled && ticks % 20 === 0) {
     const t = front(truck, -4);
     soft(t, 2.4, 0.7);
     for (let n = 0; n < 15; n++) spawn(t.x, height(t.x, t.z) + 2, t.z, 0x6e4a30, 0, 0.008);
-    filled--;
+    filled = Math.max(0, filled - 1);
     progress();
   }
   cargo.visible = filled > 0 && bed.rotation.z < 0.1;
@@ -623,7 +639,8 @@ function update() {
   } else {
   desired.set(me.position.x - Math.cos(me.rotation.y) * 10, me.position.y + 8,
     me.position.z + Math.sin(me.rotation.y) * 10);
-  desired.y = Math.max(desired.y, height(desired.x, desired.z) + 3);
+  desired.y = Math.max(desired.y, height(desired.x, desired.z) + 3,
+    ...[[3, 0], [-3, 0], [0, 3], [0, -3]].map(([x, z]) => height(me.position.x + x, me.position.z + z) + 6));
   camera.position.lerp(desired, 0.07);
   camera.lookAt(me.position.x, me.position.y + 1, me.position.z);
   }
