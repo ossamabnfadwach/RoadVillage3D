@@ -1,42 +1,55 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ar">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RoadVillage3D</title>
 <style>
-* { box-sizing:border-box; margin:0; padding:0; }
-body { overflow:hidden; background:#91b8d2; font-family:Arial,sans-serif; touch-action:none; user-select:none; -webkit-user-select:none; }
-#game { width:100vw; height:100vh; }
-#hud { position:absolute; top:40px; left:12px; color:#fff; background:#142b32dd; padding:12px 18px; border-radius:12px; font-weight:bold; }
-#controls { position:absolute; bottom:25px; left:0; right:0; display:flex; justify-content:space-between; align-items:center; padding:0 max(12px,env(safe-area-inset-left)); }
-.g { display:flex; gap:8px; }
-button { border:2px solid #ffffff88; border-radius:15px; padding:18px 8px; background:#263c43dd; color:#fff; font-size:18px; font-weight:bold; min-width:clamp(52px,15vw,80px); touch-action:none; }
-#dig { background:#e6a51c; color:#222; }
-#swap { position:absolute; top:40px; right:12px; }
-#exc { position:absolute; bottom:18px; left:12px; right:12px; display:flex; justify-content:space-between; align-items:flex-end; }
-.col, .mid { display:flex; flex-direction:column; gap:8px; }
-[hidden] { display:none !important; }
-#fill, #dump { background:#e6a51c; color:#222; }
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none}
+body{overflow:hidden;background:#91b8d2;font-family:Arial,sans-serif;touch-action:none;color:#fff;direction:ltr}
+#game{position:fixed;inset:0}
+.p{position:fixed;background:#111a1fbb;border:1px solid #ffffff44;border-radius:10px;touch-action:none}
+button.p,button{color:#fff;font:bold 14px Arial;padding:9px 12px}
+#hud{top:8px;left:10px;padding:8px 12px;font:bold 13px Arial;direction:rtl}
+#swap{top:8px;left:42%}
+#cab{top:8px;right:10px}
+#gears{position:fixed;left:10px;bottom:165px;display:flex;gap:4px}
+#gears button{background:#111a1fbb;border:0;border-radius:8px}
+#gears button.on,#rev{background:#f2b21b;color:#111}
+.joy{bottom:22px;width:132px;height:132px;border-radius:50%}
+#joyL{left:22px}#joyR{right:22px}
+.knob{position:absolute;left:41px;top:41px;width:48px;height:48px;border-radius:50%;background:#f2b21b;pointer-events:none}
+.lev{bottom:22px;width:46px;height:132px}
+#levL{left:170px}#levR{left:224px}
+.lev .knob{left:2px;width:40px;height:36px;top:47px;border-radius:7px}
+#wheel{left:22px;bottom:22px;width:136px;height:136px;border-radius:50%;border:14px solid #15181a;background:linear-gradient(90deg,transparent 45%,#444 45% 55%,transparent 55%)}
+#wheel:after{content:"";position:absolute;top:-13px;left:47px;width:14px;height:12px;background:#f2b21b}
+.ped{bottom:18px;width:58px;height:96px;background:repeating-linear-gradient(#222 0 8px,#555 8px 12px)}
+#gas{right:18px}#brake{right:88px;height:74px}
+#rev{right:18px;bottom:124px;border-radius:8px;border:0}
+#up{right:170px;bottom:74px}#dn{right:170px;bottom:22px}
+body:not(.dozer) .d,body:not(.digger) .e,body:not(.truck) .t{display:none!important}
+.j{display:block}body.truck .j{display:none}
+small{position:absolute;bottom:-17px;width:100%;text-align:center;font-size:10px;direction:rtl}
 </style>
 </head>
-<body>
+<body class="dozer">
 <div id="game"></div>
-<div id="hud">ROAD VILLAGE 3D<br><span id="status">Construction Site</span><br><span id="score"></span></div>
-<button id="swap">🔄</button>
-<div id="controls">
-  <div class="g"><button id="left">◀</button><button id="right">▶</button></div>
-  <button id="dig">⬇</button>
-  <div class="g"><button id="back">▼</button><button id="forward">▲</button></div>
-</div>
-<div id="exc" hidden>
-  <div class="col"><button id="lf">▲</button><button id="lb">▼</button></div>
-  <div class="mid">
-    <div class="g"><button id="sl">⟲</button><button id="sr">⟳</button></div>
-    <div class="g"><button id="fill">ملء</button><button id="dump">إفراغ</button></div>
-  </div>
-  <div class="col"><button id="rf">▲</button><button id="rb">▼</button></div>
-</div>
+<div id="hud" class="p"><span id="status">جاري التحميل</span><br><span id="score"></span></div>
+<button id="swap" class="p">الشارجور ▾</button>
+<button id="cab" class="p">🎥 الكابينة</button>
+<div id="gears"><button>1</button><button class="on">2</button><button>3</button></div>
+<div id="joyL" class="p joy j"><div class="knob"></div><small class="d">سياقة • دوران</small><small class="e">ذراع • تدوير</small></div>
+<div id="joyR" class="p joy j"><div class="knob"></div><small class="d">السطل</small><small class="e">بوم • سطل</small></div>
+<div id="levL" class="p lev e"><div class="knob"></div><small>يسر</small></div>
+<div id="levR" class="p lev e"><div class="knob"></div><small>يمين</small></div>
+<div id="wheel" class="p t"></div>
+<div id="brake" class="p ped t"><small>فران</small></div>
+<div id="gas" class="p ped t"><small>گاز</small></div>
+<button id="rev" class="t p">قدام</button>
+<button id="up" class="t p">▲ القلابة</button>
+<button id="dn" class="t p">▼ القلابة</button>
+<script>addEventListener('error', e => document.getElementById('status').textContent = 'خطأ: ' + (e.message || 'تحميل'), true);</script>
 <script type="module" src="./game.js"></script>
 </body>
 </html>
