@@ -3,7 +3,7 @@ const MODELS = {"loader":[{"p":[0,0,0],"c":{"15108620":"aPtpA9/+vvlpA9/+vvlpA+/9
 
 const scene = new THREE.Scene();
 
-scene.fog = new THREE.Fog(0xbcd3dc, 45, 110);
+scene.fog = new THREE.Fog(0xbcd3dc, 65, 150);
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 300);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
@@ -56,7 +56,7 @@ const sun = new THREE.DirectionalLight(0xffe2b8, 3.2);
 sun.position.set(20, 30, 10);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
-Object.assign(sun.shadow.camera, { left: -25, right: 25, top: 25, bottom: -25 });
+Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40 });
 scene.add(sun, sun.target);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -80,11 +80,11 @@ const pos = geo.attributes.position;
 const colors = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3);
 geo.setAttribute('color', colors);
 const dug = new Uint8Array(pos.count);
-const isRoad = i => Math.abs(pos.getZ(i)) < 4 && pos.getX(i) > -30 && pos.getX(i) < 55;
+const isRoad = i => Math.abs(pos.getZ(i)) < 6 && pos.getX(i) > -30 && pos.getX(i) < 55;
 const hill = (x, z, cx, cz, h, r) => h * Math.exp(-((x - cx) ** 2 + (z - cz) ** 2) / (r * r));
 for (let i = 0; i < pos.count; i++) {
   const x = pos.getX(i), z = pos.getZ(i);
-  const flat = Math.min(1, Math.max(0, (Math.hypot(x, z) - 10) / 15));
+  const flat = Math.min(1, Math.max(0, (Math.hypot(x, z) - 24) / 15));
   pos.setY(i, flat * (Math.sin(x * 0.11) * Math.cos(z * 0.09) * 2 + 1) +
     hill(x, z, 25, 0, 4, 8) + hill(x, z, 45, 20, 8, 14) + hill(x, z, -35, -30, 7, 15));
 }
@@ -206,10 +206,10 @@ function around(p, r, fn) {
 const trees = [];
 for (let n = 0; n < 90; n++) {
   const x = Math.random() * 150 - 75, z = Math.random() * 150 - 75;
-  if (Math.abs(z) < 14) continue;
+  if (Math.abs(z) < 24) continue;
   const y = height(x, z);
-  add(scene, new THREE.CylinderGeometry(0.25, 0.35, 1.5, 6), wood, x, y + 0.6, z);
-  add(scene, new THREE.ConeGeometry(1.5, 4, 7), leaf, x, y + 3, z);
+  add(scene, new THREE.CylinderGeometry(0.4, 0.6, 2.6, 6), wood, x, y + 1.1, z);
+  add(scene, new THREE.ConeGeometry(2.6, 7, 7), leaf, x, y + 5.5, z);
   trees.push({ x, z });
 }
 
@@ -272,7 +272,7 @@ function cab(g, m) {
 const dozer = new THREE.Group();
 // Real models (POLYGRUNT), data is at the end of this setup block
 const wheels = { loader: [], truck: [] };
-const paints = new Map();
+const paints = new Map(), cabs = [];
 function build(name, parent, bucketGroup) {
   for (const part of MODELS[name]) {
     const g = new THREE.Group();
@@ -281,7 +281,24 @@ function build(name, parent, bucketGroup) {
       const bytes = Uint8Array.from(atob(data), ch => ch.charCodeAt(0));
       const verts = Float32Array.from(new Int16Array(bytes.buffer), v => v / 1000);
       const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+      let shown = verts;
+      if (part.k === 'body') {
+        const rest = [], cab = [];
+        for (let i = 0; i + 8 < verts.length; i += 9) {
+          const x = (verts[i] + verts[i + 3] + verts[i + 6]) / 3, y = (verts[i + 1] + verts[i + 4] + verts[i + 7]) / 3;
+          const inCab = name === 'loader' ? y > 1.9 : y > 1.4 && x > 0.9;
+          (inCab ? cab : rest).push(...verts.subarray(i, i + 9));
+        }
+        shown = new Float32Array(rest);
+        if (cab.length) {
+          const walls = new THREE.BufferGeometry();
+          walls.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cab), 3));
+          walls.computeVertexNormals();
+          if (!paints.has(color)) paints.set(color, new THREE.MeshStandardMaterial({ color: +color, roughness: 0.38, metalness: 0.3, side: THREE.DoubleSide }));
+          cabs.push(add(g, walls, paints.get(color), 0, 0, 0));
+        }
+      }
+      geometry.setAttribute('position', new THREE.BufferAttribute(shown, 3));
       geometry.computeVertexNormals();
       if (!paints.has(color)) paints.set(color, new THREE.MeshStandardMaterial({ color: +color, roughness: 0.38, metalness: 0.3, side: THREE.DoubleSide }));
       add(g, geometry, paints.get(color), 0, 0, 0);
@@ -301,12 +318,14 @@ build('loader', dozer, tiltInner);
 // soil carried inside the bucket
 const heap = add(tiltInner, new THREE.DodecahedronGeometry(0.75, 1), wood, 2.0, 0.55, 0);
 heap.visible = false;
-const CAP = 3;
+const CAP = 8;
 dozer.userData.treads = [];
 dozer.rotation.order = 'YZX';
 const digger = new THREE.Group();
 scene.add(dozer, digger);
-digger.position.set(-4, 0, 9);
+const S = 1.7;
+for (const g of [dozer, digger]) g.scale.setScalar(S);
+digger.position.set(-9, 0, 16);
 
 // Truck
 const truck = new THREE.Group();
@@ -317,6 +336,7 @@ bed.add(bedInner);
 truck.add(bed);
 build('truck', truck, bedInner);
 truck.userData.treads = [];
+truck.scale.setScalar(S);
 truck.rotation.order = 'YZX';
 const cargo = box(truck, -0.7, 2.4, 0, 2.6, 0.7, 1.5, wood);
 cargo.visible = false;
@@ -541,8 +561,8 @@ function updateArm() {
   updateRods();
   if (!on) return;
   const tip = tipPoint();
-  if (!full && delta[2] < 0 && !inp.L.x && !speed && tip.y - height(tip.x, tip.z) < 0.5) {
-    soft(tip, 1.6, -0.6);
+  if (!full && delta[2] < 0 && !inp.L.x && !speed && tip.y - height(tip.x, tip.z) < 0.8) {
+    soft(tip, 2.6, -0.8);
     for (let n = 0; n < 12; n++) spawn(tip.x, tip.y + 0.3, tip.z, 0x6e4a30, 0.1, 0.008);
     full = true;
     say('السطل عامر');
@@ -550,8 +570,8 @@ function updateArm() {
   } else if (full && angle[2] > -0.3) {
     full = false;
     for (let n = 0; n < 20; n++) spawn(tip.x, tip.y - 0.3, tip.z, 0x6e4a30, 0, 0.008);
-    const t = front(truck, -0.7);
-    if (Math.hypot(tip.x - t.x, tip.z - t.z) < 2.2 && filled < 5) {
+    const t = reach(truck, -0.7);
+    if (Math.hypot(tip.x - t.x, tip.z - t.z) < 2.2 * S && filled < 5) {
       filled++;
       say(`الشاحنة: ${Math.ceil(filled)}/5`);
     } else pour = { tip, left: 45 };
@@ -565,11 +585,12 @@ const soft = (p, r, amount) => around(p, r, i => {
 let pour = null;
 function updatePour() {
   if (!pour) return;
-  soft(pour.tip, 1.6, 0.6 / 45);
+  soft(pour.tip, 2.6, 0.8 / 45);
   spawn(pour.tip.x, height(pour.tip.x, pour.tip.z) + 1.5, pour.tip.z, 0x6e4a30, -0.05, 0.006);
   if (!--pour.left) { pour = null; progress(); }
 }
 const tipPoint = () => bucket.localToWorld(new THREE.Vector3(0.6, 0, 0));
+const reach = (g, d) => front(g, d * S);
 const front = (g, d) => ({
   x: g.position.x + Math.cos(g.rotation.y) * d,
   z: g.position.z - Math.sin(g.rotation.y) * d
@@ -603,10 +624,24 @@ function canMove(x, z) {
   if (Math.abs(x) > 75 || Math.abs(z) > 75) return false;
   const near = (p, d) => Math.hypot(x - p.x, z - p.z) < d &&
     Math.hypot(x - p.x, z - p.z) < Math.hypot(me.position.x - p.x, me.position.z - p.z);
-  return !trees.some(t => near(t, 2)) && !rigs.some(g => g !== me && near(g.position, 3.5));
+  return !trees.some(t => near(t, 3)) && !rigs.some(g => g !== me && near(g.position, 3.5 * S));
 }
 
 const desired = new THREE.Vector3();
+// cabin frame, dashboard and levers fixed in front of the driver's eyes
+const cockpit = new THREE.Group();
+camera.add(cockpit);
+scene.add(camera);
+const inside = new THREE.MeshBasicMaterial({ color: 0x14181b }), trim = new THREE.MeshBasicMaterial({ color: 0xc98d0a }), knob = new THREE.MeshBasicMaterial({ color: 0xd83a2a });
+for (const side of [-1, 1]) {
+  box(cockpit, side * 1.02, 0, -1, 0.07, 1.4, 0.02, inside).rotation.z = side * 0.1;
+  box(cockpit, side * 0.74, -0.5, -1, 0.35, 0.16, 0.02, inside);
+  box(cockpit, side * 0.62, -0.38, -0.98, 0.025, 0.2, 0.02, inside).rotation.z = -side * 0.2;
+  add(cockpit, new THREE.SphereGeometry(0.035, 10, 8), knob, side * 0.64, -0.27, -0.98);
+}
+box(cockpit, 0, 0.56, -1, 2.2, 0.08, 0.02, trim);
+box(cockpit, 0, -0.6, -1, 2.4, 0.1, 0.02, inside);
+for (const part of cockpit.children) part.castShadow = part.receiveShadow = false;
 let speed = 0, ticks = 0;
 function update() {
   const exc = me === digger, lorry = me === truck;
@@ -614,12 +649,12 @@ function update() {
     me.rotation.y -= inp.L.x * 0.03;
     tilt.rotation.z = Math.max(-0.6, Math.min(0.7, tilt.rotation.z + inp.R.x * 0.02));
     if (stored > 0 && tilt.rotation.z < -0.3) {
-      const amount = Math.min(stored, 0.05), p = front(me, 3), t = front(truck, -0.7);
+      const amount = Math.min(stored, 0.14), p = reach(me, 3), t = reach(truck, -0.7);
       stored -= amount;
       if (stored < 0.02) stored = 0;
       spawn(p.x, me.position.y + 1, p.z, 0x6e4a30, 0, 0.008);
-      if (!down && filled < 5 && Math.hypot(p.x - t.x, p.z - t.z) < 2.5) filled = Math.min(5, filled + amount / CAP * 2);
-      else soft(p, 1.8, amount / 1.9);
+      if (!down && filled < 5 && Math.hypot(p.x - t.x, p.z - t.z) < 4) filled = Math.min(5, filled + amount / CAP * 2);
+      else soft(p, 2.8, amount / 4.6);
     }
     if (inp.R.y > 0.6 && !down) { down = true; grade = me.position.y; say('السطل هابط'); }
     if (inp.R.y < -0.6 && down) { down = false; say('السطل طالع'); }
@@ -653,8 +688,8 @@ function update() {
         const dx = pos.getX(i) - me.position.x, dz = pos.getZ(i) - me.position.z;
         const f = dx * Math.cos(me.rotation.y) - dz * Math.sin(me.rotation.y);
         const side = dx * Math.sin(me.rotation.y) + dz * Math.cos(me.rotation.y);
-        if (f < 1 || f > 3 || Math.abs(side) > 1.4) continue;
-        const cut = Math.min(pos.getY(i) - grade, 0.08, CAP - stored);
+        if (f < S || f > 3 * S || Math.abs(side) > 1.4 * S) continue;
+        const cut = Math.min(pos.getY(i) - grade, 0.12, CAP - stored);
         if (cut < 0.02) continue;
         stored += cut;
         setY(i, pos.getY(i) - cut);
@@ -663,18 +698,18 @@ function update() {
       if (changed) {
         speed *= 0.97;
         progress();
-        const t = front(me, 2.6);
+        const t = reach(me, 2.6);
         spawn(t.x, me.position.y + 0.4, t.z, 0x6e4a30, 0.08, 0.008);
         if (stored >= CAP - 0.02) say('السطل عامر: طلعو وخويه ◀');
       }
     }
-    if (height(next.x, next.z) - me.position.y > 0.5) say('الطلعة صعيبة: حفر بالشفرة');
+    if (height(next.x, next.z) - me.position.y > 0.8) say('الطلعة صعيبة: حفر بالشفرة');
     else if (canMove(next.x, next.z)) { me.position.x = next.x; me.position.z = next.z; }
   }
   for (const g of rigs) {
     g.position.y = height(g.position.x, g.position.z);
-    const f = front(g, 1.4), b = front(g, -1.4);
-    g.rotation.z += (Math.atan2(height(f.x, f.z) - height(b.x, b.z), 2.8) - g.rotation.z) * 0.1;
+    const f = reach(g, 1.4), b = reach(g, -1.4);
+    g.rotation.z += (Math.atan2(height(f.x, f.z) - height(b.x, b.z), 2.8 * S) - g.rotation.z) * 0.1;
   }
   const turning = exc ? sides[0].v || sides[1].v : !lorry && inp.L.x;
   if (move || turning) for (const t of me.userData.treads) {
@@ -684,8 +719,8 @@ function update() {
   }
   const working = move || turning;
   if (++ticks % (working ? 6 : 20) === 0) {
-    const e = front(me, 0.5);
-    spawn(e.x, me.position.y + 3, e.z, 0x777777, 0.03, 0);
+    const e = reach(me, 0.5);
+    spawn(e.x, me.position.y + 3 * S, e.z, 0x777777, 0.03, 0);
   }
   if (engine) {
     engine.osc.frequency.value += ((working ? 70 : 40) - engine.osc.frequency.value) * 0.05;
@@ -698,14 +733,14 @@ function update() {
   sun.position.set(me.position.x + 15, me.position.y + 25, me.position.z + 8);
   sun.target.position.copy(me.position);
   blade.position.y = down ? 0 : 0.7;
-  wheels.loader.forEach(w => w.rotation.z -= move / 0.66);
+  wheels.loader.forEach(w => w.rotation.z -= move / (0.66 * S));
   load.visible = full;
   heap.visible = stored > 0;
   heap.scale.set(0.5 + stored / CAP * 0.5, 0.25 + stored / CAP * 0.5, 1.1);
-  if (lorry) wheels.truck.forEach(w => w.rotation.z -= move / 0.58);
+  if (lorry) wheels.truck.forEach(w => w.rotation.z -= move / (0.58 * S));
   bed.rotation.z = Math.max(0, Math.min(0.85, bed.rotation.z + (inp.up - inp.dn) * 0.012));
   if (bed.rotation.z > 0.5 && filled && ticks % 20 === 0) {
-    const t = front(truck, -4);
+    const t = reach(truck, -4);
     soft(t, 2.4, 0.7);
     for (let n = 0; n < 15; n++) spawn(t.x, height(t.x, t.z) + 2, t.z, 0x6e4a30, 0, 0.008);
     filled = Math.max(0, filled - 1);
@@ -713,16 +748,22 @@ function update() {
   }
   cargo.visible = filled > 0 && bed.rotation.z < 0.1;
   cargo.scale.y = 0.4 + filled * 0.25;
+  cockpit.visible = cabView;
+  for (const part of cabs) part.visible = true;
+  for (const part of upper.children) part.visible = true;
   if (cabView) {
-    // eye just in front of the windscreen
-    const eye = me === digger ? upper.localToWorld(new THREE.Vector3(1.1, 2.75, -0.55))
-      : me.localToWorld(new THREE.Vector3(me === truck ? 2.7 : 0.9, 3.4, 0));
+    // sit inside: hide the walls around the driver, keep arm and bucket
+    if (me === digger) for (const part of upper.children) part.visible = part === boom || rods.some(r => r.mesh === part);
+    else for (const part of cabs) part.visible = false;
+    me.updateMatrixWorld(true);
+    const eye = me === digger ? upper.localToWorld(new THREE.Vector3(0.1, 3.1, -0.4))
+      : me.localToWorld(new THREE.Vector3(me === truck ? 1.8 : -0.1, 3.1, 0));
     const yaw = me.rotation.y + (me === digger ? upper.rotation.y : 0);
     camera.position.copy(eye);
-    camera.lookAt(eye.x + Math.cos(yaw) * 5, eye.y - 1.8, eye.z - Math.sin(yaw) * 5);
+    camera.lookAt(eye.x + Math.cos(yaw) * 10, eye.y - (me === truck ? 2 : 4.8), eye.z - Math.sin(yaw) * 10);
   } else {
-  desired.set(me.position.x - Math.cos(me.rotation.y) * 10, me.position.y + 8,
-    me.position.z + Math.sin(me.rotation.y) * 10);
+  desired.set(me.position.x - Math.cos(me.rotation.y) * 16, me.position.y + 12,
+    me.position.z + Math.sin(me.rotation.y) * 16);
   desired.y = Math.max(desired.y, height(desired.x, desired.z) + 3,
     ...[[3, 0], [-3, 0], [0, 3], [0, -3]].map(([x, z]) => height(me.position.x + x, me.position.z + z) + 6));
   camera.position.lerp(desired, 0.07);
@@ -731,7 +772,7 @@ function update() {
 }
 
 progress();
-truck.position.set(4, 0, 9);
+truck.position.set(7, 0, 16);
 say('مرحبا فالورش');
 const clock = new THREE.Clock();
 let acc = 0;
