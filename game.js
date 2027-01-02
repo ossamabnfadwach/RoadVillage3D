@@ -616,43 +616,110 @@ merge(stick_);
 const angle = [0.6, -1.7, 1.1];
 const limit = [[-0.35, 1.15], [-2.4, -0.5], [-0.6, 2.7]];
 let exLoad = 0;
+
 function updateArm() {
   const on = me === digger;
-  const delta = on ? [-inp.R.y * 0.011, -inp.L.y * 0.013, inp.R.x * 0.028] : [0, 0, 0];
+  const delta = on
+    ? [-inp.R.y * 0.011, -inp.L.y * 0.013, inp.R.x * 0.028]
+    : [0, 0, 0];
+
   [boom, stick_, bucket].forEach((g, i) => {
-    angle[i] = Math.max(limit[i][0], Math.min(limit[i][1], angle[i] + delta[i]));
+    angle[i] = Math.max(
+      limit[i][0],
+      Math.min(limit[i][1], angle[i] + delta[i])
+    );
     g.rotation.z = angle[i];
   });
+
   updateRods();
   if (!on) return;
-  const tip = tipPoint(), depth = height(tip.x, tip.z) - tip.y;
-  // the teeth cut a bucket-wide strip while they are in the ground and curling or pulling in
-  if ((delta[2] < 0 || delta[1] < 0) && depth > -0.3 && exLoad < 1) {
-    const yaw = digger.rotation.y + upper.rotation.y, cos = Math.cos(yaw), sin = Math.sin(yaw);
+
+  const tip = tipPoint();
+  const ground = height(tip.x, tip.z);
+  const depth = ground - tip.y;
+
+  const digging =
+    (delta[2] < -0.0005 || delta[1] < -0.0005) &&
+    depth > 0.02 &&
+    depth < 2.5 &&
+    exLoad < 1;
+
+  if (digging) {
+    const yaw = digger.rotation.y + upper.rotation.y;
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+
     let removed = 0;
+
     for (let i = 0; i < pos.count; i++) {
-      const dx = pos.getX(i) - tip.x, dz = pos.getZ(i) - tip.z;
-      if (Math.abs(dx * cos - dz * sin) > 1.3 || Math.abs(dx * sin + dz * cos) > 1) continue;
-      const cut = Math.min(0.07, pos.getY(i) - Math.max(-4, tip.y - 0.3));
-      if (cut < 0.01) continue;
-      setY(i, pos.getY(i) - cut);
+      const dx = pos.getX(i) - tip.x;
+      const dz = pos.getZ(i) - tip.z;
+
+      const forward = dx * cos - dz * sin;
+      const side = dx * sin + dz * cos;
+
+      const radius = Math.sqrt(
+        (forward / 1.15) ** 2 +
+        (side / 0.75) ** 2
+      );
+
+      if (radius >= 1) continue;
+
+      const surface = pos.getY(i);
+      const edge = radius * radius * 0.22;
+      const target = tip.y + 0.12 + edge;
+
+      if (surface <= target) continue;
+
+      const cut = Math.min(0.035, surface - target);
+      if (cut <= 0.005) continue;
+
+      setY(i, surface - cut);
       removed += cut;
     }
-    if (removed) {
+
+    if (removed > 0) {
       exLoad = Math.min(1, exLoad + removed / 4);
-      spawn(tip.x, tip.y + 0.4, tip.z, 0x6e4a30, 0.06, 0.008);
-      say(`السطل: ${Math.round(exLoad * 100)}% • العمق: ${Math.max(0, depth).toFixed(2)}`);
+
+      spawn(
+        tip.x,
+        tip.y + 0.25,
+        tip.z,
+        0x6e4a30,
+        0.04,
+        0.008
+      );
+
+      say(
+        `السطل: ${Math.round(exLoad * 100)}% • العمق: ${depth.toFixed(2)}`
+      );
+
       progress();
     }
-  } else if (exLoad > 0 && angle[0] + angle[1] + angle[2] > 0.9) {
-    const amount = Math.min(exLoad, 0.025), t = reach(truck, -0.7);
+  } else if (
+    exLoad > 0 &&
+    angle[0] + angle[1] + angle[2] > 0.9
+  ) {
+    const amount = Math.min(exLoad, 0.025);
+    const t = reach(truck, -0.7);
+
     exLoad -= amount;
+
     spawn(tip.x, tip.y - 0.2, tip.z, 0x6e4a30, -0.05, 0.01);
     spawn(tip.x, tip.y - 0.4, tip.z, 0x856043, -0.08, 0.01);
-    if (Math.hypot(tip.x - t.x, tip.z - t.z) < 3.8 && filled < 5) filled = Math.min(5, filled + amount);
-    else { soft(tip, 2.2, amount * 1.2); progress(); }
+
+    if (
+      Math.hypot(tip.x - t.x, tip.z - t.z) < 3.8 &&
+      filled < 5
+    ) {
+      filled = Math.min(5, filled + amount);
+    } else {
+      soft(tip, 2.2, amount * 1.2);
+      progress();
+    }
   }
 }
+
 // smooth bowl or mound: strongest in the middle
 const soft = (p, r, amount) => around(p, r, i => {
   const k = 1 - Math.hypot(pos.getX(i) - p.x, pos.getZ(i) - p.z) / r;
