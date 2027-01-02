@@ -7,7 +7,7 @@ scene.fog = new THREE.Fog(0xbcd3dc, 65, 150);
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 300);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 document.getElementById('game').appendChild(renderer.domElement);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
@@ -55,7 +55,9 @@ scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x6b5038, 1));
 const sun = new THREE.DirectionalLight(0xffe2b8, 3.2);
 sun.position.set(20, 30, 10);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.04;
 Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40 });
 scene.add(sun, sun.target);
 renderer.shadowMap.enabled = true;
@@ -112,7 +114,8 @@ for (let n = 0; n < 500; n++) {
 }
 const grain = new THREE.CanvasTexture(canvas);
 grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
-grain.repeat.set(28, 28);
+grain.repeat.set(36, 36);
+grain.anisotropy = 8;
 grain.colorSpace = THREE.SRGBColorSpace;
 let dirty = true;
 function paint(i) {
@@ -120,12 +123,13 @@ function paint(i) {
   if (road && Math.abs(y) < 0.25) c.set(0x45484b);
   else if (road) c.set(0xc09a5b);
   else if (dug[i]) c.set([0x5f3f27, 0x6e4a30, 0x7d573a][(i * 7) % 3]);
+  else if (Math.abs(pos.getX(i)) < 50 && Math.abs(pos.getZ(i)) < 38) c.set(0x8d6741);
   else c.set(y > 5 ? 0x8a8f4a : 0x7f9440);
   c.multiplyScalar(0.9 + ((i * 37) % 17) / 85);
   colors.setXYZ(i, c.r, c.g, c.b);
 }
 for (let i = 0; i < pos.count; i++) paint(i);
-add(scene, geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, bumpMap: grain, bumpScale: 2, roughness: 1 }), 0, 0, 0)
+add(scene, geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, bumpMap: grain, bumpScale: 1.4, roughness: 1 }), 0, 0, 0)
   .frustumCulled = false;
 scene.children[scene.children.length - 1].castShadow = false;
 
@@ -324,7 +328,9 @@ dozer.rotation.order = 'YZX';
 const digger = new THREE.Group();
 scene.add(dozer, digger);
 const S = 1.7;
-for (const g of [dozer, digger]) g.scale.setScalar(S);
+digger.scale.setScalar(S);
+const DS = 2.2;
+dozer.scale.setScalar(DS);
 digger.position.set(-9, 0, 16);
 
 // Truck
@@ -364,48 +370,13 @@ function stick(el, value, vertical) {
     const r = el.getBoundingClientRect();
     value.x = vertical ? 0 : clamp((e.clientX - r.left - r.width / 2) / 45);
     value.y = clamp((e.clientY - r.top - r.height / 2) / 45);
+    // cross gate: one direction at a time, never in between
+    if (Math.abs(value.x) > Math.abs(value.y)) value.y = 0; else value.x = 0;
     show();
   }, () => { value.x = value.y = 0; show(); });
 }
 stick($('joyL'), inp.L); stick($('joyR'), inp.R);
-// excavator arrows: one button, one movement
-for (const el of document.querySelectorAll('#exc button')) {
-  const { a, k, v } = el.dataset;
-  touch(el, () => inp[a][k] = +v, () => inp[a][k] = 0);
-}
-// picture on every button: what moves and which way
-const path = (d, color, w) => `<path d="${d}" stroke="${color}" stroke-width="${w}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
-const arm = path('M6 36L18 14L32 18L36 30', '#f2b21b', 4);
-const soil = d => `<path d="${d}" fill="#a8683a"/>`;
-const go = d => path(d, '#4fe08a', 3.5);
-const scoop = path('M14 12Q10 30 30 30L42 18', '#fff', 4);
-const pictures = {
-  'L x -1': ['يسار', path('M10 30H38', '#f2b21b', 8) + go('M38 16Q24 2 10 16M10 16l1-9M10 16l9 0')],
-  'L x 1': ['يمين', path('M10 30H38', '#f2b21b', 8) + go('M10 16Q24 2 38 16M38 16l-1-9M38 16l-9 0')],
-  'L y 1': ['جر', arm + go('M46 36H24M24 36l6-5M24 36l6 5')],
-  'L y -1': ['مد', arm + go('M22 37H46M46 37l-6-5M46 37l-6 5')],
-  'R y 1': ['طلع', arm + go('M43 28V5M43 5l-5 7M43 5l5 7')],
-  'R y -1': ['هبط', arm + go('M43 5V28M43 28l-5-7M43 28l5-7')],
-  'R x -1': ['عمر', soil('M15 17L33 17L30 28L18 27Z') + scoop + go('M44 36Q48 14 34 5M34 5l9 0M34 5l3 8')],
-  'R x 1': ['خوي', path('M10 8L30 8Q38 22 24 28', '#fff', 4) + soil('M27 24l8 5-7 3zM34 33l7 4-8 2zM22 34l6 3-7 3z') + go('M42 8V30M42 30l-5-7M42 30l5-7')]
-};
-for (const el of document.querySelectorAll('#exc button')) {
-  const { a, k, v } = el.dataset;
-  const picture = pictures[`${a} ${k} ${v}`];
-  if (picture) el.innerHTML = `<svg viewBox="0 0 50 42" width="48" height="40">${picture[1]}</svg><span style="font-size:11px">${picture[0]}</span>`;
-}
-// small drawing showing which part each pair of arrows moves
-for (const el of document.querySelectorAll('#exc i')) {
-  const on = part => el.dataset.p === part ? '#f2b21b' : '#76828a';
-  const line = (part, d, w) => `<path d="${d}" stroke="${on(part)}" stroke-width="${w}" fill="none" stroke-linejoin="round"/>`;
-  el.innerHTML = `<svg viewBox="0 0 62 42" width="62" height="42">` +
-    line(el.dataset.p === 'trackR' ? 'trackR' : 'trackL', 'M5 36H33', 8) +
-    line('swing', 'M8 27H30V16H20V27', 5) +
-    line('boom', 'M28 24L38 7L47 11', 5) +
-    line('stick', 'M47 11L53 27', 4) +
-    line('bucket', 'M53 27L58 34L47 36Z', 3) +
-    (el.dataset.p === 'swing' ? line('swing', 'M6 12Q18 0 31 9M31 9l-6 0M31 9l-1-6', 2) : '') + '</svg>';
-}
+stick($('levL'), inp.lL, true); stick($('levR'), inp.lR, true);
 touch($('wheel'), e => {
   const r = $('wheel').getBoundingClientRect();
   inp.wheel = clamp((e.clientX - r.left - r.width / 2) / 60);
@@ -527,7 +498,11 @@ const label = paintCanvas(256, 64, g => {
   g.fillText('RV 320', 50, 46);
 });
 add(upper, new THREE.PlaneGeometry(1, 0.25), new THREE.MeshStandardMaterial({ map: label, transparent: true }), -0.9, 1.4, 1.0);
-const load = add(bucket, new THREE.DodecahedronGeometry(0.4, 1), wood, 0.33, -0.17, 0);
+const shellGroup = new THREE.Group();
+shellGroup.scale.x = -1;
+for (const part of [...bucket.children]) shellGroup.add(part);
+bucket.add(shellGroup);
+const load = add(shellGroup, new THREE.DodecahedronGeometry(0.4, 1), wood, 0.33, -0.17, 0);
 load.scale.set(1, 0.6, 0.95);
 
 // Hydraulic cylinders follow the joints
@@ -549,32 +524,44 @@ function updateRods() {
   }
 }
 // pose = [boom, stick, bucket]
-const angle = [0.6, -1.7, -0.4];
-const limit = [[-0.1, 1.1], [-2.4, -0.6], [-2.0, 0.8]];
+const angle = [0.6, -1.7, 1.1];
+const limit = [[-0.35, 1.15], [-2.4, -0.5], [-0.6, 2.7]];
+let exLoad = 0;
 function updateArm() {
   const on = me === digger;
-  const delta = on ? [inp.R.y * 0.012, -inp.L.y * 0.014, inp.R.x * 0.022] : [0, 0, 0];
+  const delta = on ? [-inp.R.y * 0.011, -inp.L.y * 0.013, inp.R.x * 0.028] : [0, 0, 0];
   [boom, stick_, bucket].forEach((g, i) => {
     angle[i] = Math.max(limit[i][0], Math.min(limit[i][1], angle[i] + delta[i]));
     g.rotation.z = angle[i];
   });
   updateRods();
   if (!on) return;
-  const tip = tipPoint();
-  if (!full && delta[2] < 0 && !inp.L.x && !speed && tip.y - height(tip.x, tip.z) < 0.8) {
-    soft(tip, 2.6, -0.8);
-    for (let n = 0; n < 12; n++) spawn(tip.x, tip.y + 0.3, tip.z, 0x6e4a30, 0.1, 0.008);
-    full = true;
-    say('السطل عامر');
-    progress();
-  } else if (full && angle[2] > -0.3) {
-    full = false;
-    for (let n = 0; n < 20; n++) spawn(tip.x, tip.y - 0.3, tip.z, 0x6e4a30, 0, 0.008);
-    const t = reach(truck, -0.7);
-    if (Math.hypot(tip.x - t.x, tip.z - t.z) < 2.2 * S && filled < 5) {
-      filled++;
-      say(`الشاحنة: ${Math.ceil(filled)}/5`);
-    } else pour = { tip, left: 45 };
+  const tip = tipPoint(), depth = height(tip.x, tip.z) - tip.y;
+  // the teeth cut a bucket-wide strip while they are in the ground and curling or pulling in
+  if ((delta[2] < 0 || delta[1] < 0) && depth > -0.3 && exLoad < 1) {
+    const yaw = digger.rotation.y + upper.rotation.y, cos = Math.cos(yaw), sin = Math.sin(yaw);
+    let removed = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const dx = pos.getX(i) - tip.x, dz = pos.getZ(i) - tip.z;
+      if (Math.abs(dx * cos - dz * sin) > 1.3 || Math.abs(dx * sin + dz * cos) > 1) continue;
+      const cut = Math.min(0.07, pos.getY(i) - Math.max(-4, tip.y - 0.3));
+      if (cut < 0.01) continue;
+      setY(i, pos.getY(i) - cut);
+      removed += cut;
+    }
+    if (removed) {
+      exLoad = Math.min(1, exLoad + removed / 4);
+      spawn(tip.x, tip.y + 0.4, tip.z, 0x6e4a30, 0.06, 0.008);
+      say(`السطل: ${Math.round(exLoad * 100)}% • العمق: ${Math.max(0, depth).toFixed(2)}`);
+      progress();
+    }
+  } else if (exLoad > 0 && angle[0] + angle[1] + angle[2] > 0.9) {
+    const amount = Math.min(exLoad, 0.025), t = reach(truck, -0.7);
+    exLoad -= amount;
+    spawn(tip.x, tip.y - 0.2, tip.z, 0x6e4a30, -0.05, 0.01);
+    spawn(tip.x, tip.y - 0.4, tip.z, 0x856043, -0.08, 0.01);
+    if (Math.hypot(tip.x - t.x, tip.z - t.z) < 3.8 && filled < 5) filled = Math.min(5, filled + amount);
+    else { soft(tip, 2.2, amount * 1.2); progress(); }
   }
 }
 // smooth bowl or mound: strongest in the middle
@@ -589,8 +576,8 @@ function updatePour() {
   spawn(pour.tip.x, height(pour.tip.x, pour.tip.z) + 1.5, pour.tip.z, 0x6e4a30, -0.05, 0.006);
   if (!--pour.left) { pour = null; progress(); }
 }
-const tipPoint = () => bucket.localToWorld(new THREE.Vector3(0.6, 0, 0));
-const reach = (g, d) => front(g, d * S);
+const tipPoint = () => bucket.localToWorld(new THREE.Vector3(-0.75, -0.3, 0));
+const reach = (g, d) => front(g, d * g.scale.x);
 const front = (g, d) => ({
   x: g.position.x + Math.cos(g.rotation.y) * d,
   z: g.position.z - Math.sin(g.rotation.y) * d
@@ -628,6 +615,30 @@ function canMove(x, z) {
 }
 
 const desired = new THREE.Vector3();
+let lift = 0.7;
+const liftArms = [-0.55, 0.55].map(z => box(dozer, 0, 0, z, 1, 0.18, 0.14, dark));
+// wheel and track prints left on the ground
+const marks = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.5, 0.9).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0x2a1b0e, transparent: true, opacity: 0.28, depthWrite: false }), 400);
+marks.frustumCulled = false;
+scene.add(marks);
+const stamp = new THREE.Object3D();
+let markCount = 0;
+stamp.scale.setScalar(0);
+stamp.updateMatrix();
+for (let i = 0; i < 400; i++) marks.setMatrixAt(i, stamp.matrix);
+function leaveMarks() {
+  const cos = Math.cos(me.rotation.y), sin = Math.sin(me.rotation.y), half = 0.95 * me.scale.x;
+  for (const side of [-half, half]) {
+    const x = me.position.x + sin * side, z = me.position.z + cos * side;
+    stamp.position.set(x, height(x, z) + 0.06, z);
+    stamp.rotation.y = me.rotation.y;
+    stamp.scale.setScalar(1);
+    stamp.updateMatrix();
+    marks.setMatrixAt(markCount++ % 400, stamp.matrix);
+  }
+  marks.instanceMatrix.needsUpdate = true;
+}
 // cabin frame, dashboard and levers fixed in front of the driver's eyes
 const cockpit = new THREE.Group();
 camera.add(cockpit);
@@ -652,12 +663,14 @@ function update() {
       const amount = Math.min(stored, 0.14), p = reach(me, 3), t = reach(truck, -0.7);
       stored -= amount;
       if (stored < 0.02) stored = 0;
-      spawn(p.x, me.position.y + 1, p.z, 0x6e4a30, 0, 0.008);
-      if (!down && filled < 5 && Math.hypot(p.x - t.x, p.z - t.z) < 4) filled = Math.min(5, filled + amount / CAP * 2);
+      spawn(p.x, me.position.y + 1 + lift * DS, p.z, 0x6e4a30, 0, 0.008);
+      if (lift > 1.6 && filled < 5 && Math.hypot(p.x - t.x, p.z - t.z) < 4.8) filled = Math.min(5, filled + amount / CAP * 2);
       else soft(p, 2.8, amount / 4.6);
     }
-    if (inp.R.y > 0.6 && !down) { down = true; grade = me.position.y; say('السطل هابط'); }
-    if (inp.R.y < -0.6 && down) { down = false; say('السطل طالع'); }
+    const was = down;
+    lift = Math.max(0, Math.min(2.6, lift - inp.R.y * 0.025));
+    down = lift < 0.15;
+    if (down && !was) { grade = me.position.y; say('السطل هابط'); }
   }
   const want = [-inp.lL.y, -inp.lR.y];
   sides.forEach((t, i) => {
@@ -688,7 +701,7 @@ function update() {
         const dx = pos.getX(i) - me.position.x, dz = pos.getZ(i) - me.position.z;
         const f = dx * Math.cos(me.rotation.y) - dz * Math.sin(me.rotation.y);
         const side = dx * Math.sin(me.rotation.y) + dz * Math.cos(me.rotation.y);
-        if (f < S || f > 3 * S || Math.abs(side) > 1.4 * S) continue;
+        if (f < DS || f > 3 * DS || Math.abs(side) > 1.4 * DS) continue;
         const cut = Math.min(pos.getY(i) - grade, 0.12, CAP - stored);
         if (cut < 0.02) continue;
         stored += cut;
@@ -732,9 +745,17 @@ function update() {
   if (settle() && ticks % 20 === 0) progress();
   sun.position.set(me.position.x + 15, me.position.y + 25, me.position.z + 8);
   sun.target.position.copy(me.position);
-  blade.position.y = down ? 0 : 0.7;
+  blade.position.y = lift;
+  for (const a of liftArms) {
+    const dx = 1.35, dy = 0.7 + lift - 1.7;
+    a.position.set(0.25 + dx / 2, 1.7 + dy / 2, a.position.z);
+    a.scale.x = Math.hypot(dx, dy);
+    a.rotation.z = Math.atan2(dy, dx);
+  }
+  if (move && ticks % 7 === 0) leaveMarks();
   wheels.loader.forEach(w => w.rotation.z -= move / (0.66 * S));
-  load.visible = full;
+  load.visible = exLoad > 0.02;
+  load.scale.set(0.6 + exLoad * 0.6, 0.15 + exLoad * 0.8, 0.95);
   heap.visible = stored > 0;
   heap.scale.set(0.5 + stored / CAP * 0.5, 0.25 + stored / CAP * 0.5, 1.1);
   if (lorry) wheels.truck.forEach(w => w.rotation.z -= move / (0.58 * S));

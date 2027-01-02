@@ -40,11 +40,11 @@ small{position:absolute;bottom:-17px;width:100%;text-align:center;font-size:10px
 #exc i{width:62px;height:42px;background:#111a1fcc;border-radius:8px}
 #exc svg{display:block;margin:auto;pointer-events:none}
 #exc button{position:static}
-body.digger #gears{bottom:auto;top:68px}
 #exc button:active{background:#f2b21b;color:#111}
 .j{display:block}
 .a{position:absolute;font-size:22px;pointer-events:none}
 .u{top:6px;left:55px}.dw{bottom:6px;left:55px}.l{left:9px;top:53px}.r{right:9px;top:53px}
+body.truck .j{display:none}
 </style>
 </head>
 <body class="dozer">
@@ -53,9 +53,10 @@ body.digger #gears{bottom:auto;top:68px}
 <button id="swap" class="p">الشارجور ▾</button>
 <button id="cab" class="p">🎥 الكابينة</button>
 <div id="gears"><button>1</button><button class="on">2</button><button>3</button></div>
-<div id="joyL" class="p joy d"><div class="knob"></div><b class="a u">▲</b><b class="a dw">▼</b><b class="a l">◀</b><b class="a r">▶</b><small>سياقة • دوران</small></div>
-<div id="joyR" class="p joy d"><div class="knob"></div><b class="a u">▲</b><b class="a dw">▼</b><b class="a l">◀</b><b class="a r">▶</b><small>▲▼ طلع هبط • ◀ خوي</small></div>
-<div id="exc" class="e"><div class="side"><div class="col"><i data-p="trackL"></i><small>جنزير يسر</small><button class="p" data-a="lL" data-k="y" data-v="-1">▲</button><button class="p" data-a="lL" data-k="y" data-v="1">▼</button></div><div class="pad"><i data-p="swing"></i><small>الدوران</small><div><button class="p" data-a="L" data-k="x" data-v="-1">⟲</button><button class="p" data-a="L" data-k="x" data-v="1">⟳</button></div></div><div class="pad"><i data-p="stick"></i><small>الذراع</small><div><button class="p" data-a="L" data-k="y" data-v="1">جر</button><button class="p" data-a="L" data-k="y" data-v="-1">مد</button></div></div></div><div class="side"><div class="pad"><i data-p="boom"></i><small>البوم</small><div><button class="p" data-a="R" data-k="y" data-v="1">▲</button><button class="p" data-a="R" data-k="y" data-v="-1">▼</button></div></div><div class="pad"><i data-p="bucket"></i><small>السطل</small><div><button class="p" data-a="R" data-k="x" data-v="-1">عمر</button><button class="p" data-a="R" data-k="x" data-v="1">خوي</button></div></div><div class="col"><i data-p="trackR"></i><small>جنزير يمين</small><button class="p" data-a="lR" data-k="y" data-v="-1">▲</button><button class="p" data-a="lR" data-k="y" data-v="1">▼</button></div></div></div>
+<div id="joyL" class="p joy j"><div class="knob"></div><b class="a u">▲</b><b class="a dw">▼</b><b class="a l">◀</b><b class="a r">▶</b><small class="d">سياقة • دوران</small><small class="e">▲▼ الذراع • ◀▶ الدوران</small></div>
+<div id="joyR" class="p joy j"><div class="knob"></div><b class="a u">▲</b><b class="a dw">▼</b><b class="a l">◀</b><b class="a r">▶</b><small class="d">▲▼ طلع هبط • ◀ خوي</small><small class="e">▲▼ البوم • ◀ عمر ▶ خوي</small></div>
+<div id="levL" class="p lev e"><div class="knob"></div><small>يسر</small></div>
+<div id="levR" class="p lev e"><div class="knob"></div><small>يمين</small></div>
 <div id="wheel" class="p t"></div>
 <div id="brake" class="p ped t"><small>فران</small></div>
 <div id="gas" class="p ped t"><small>گاز</small></div>
