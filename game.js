@@ -75,6 +75,30 @@ function add(p, geo, m, x, y, z) {
 }
 const box = (p, x, y, z, a, b, c, m) => add(p, new THREE.BoxGeometry(a, b, c), m, x, y, z);
 
+// join geometries so that many parts cost one draw call
+function concat(list) {
+  const out = new THREE.BufferGeometry(), flat = list.map(g => g.index ? g.toNonIndexed() : g);
+  for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]]) {
+    if (!flat.every(g => g.attributes[name])) continue;
+    const data = [];
+    for (const g of flat) for (const v of g.attributes[name].array) data.push(v);
+    out.setAttribute(name, new THREE.BufferAttribute(new Float32Array(data), size));
+  }
+  return out;
+}
+// replace the still meshes of a group by one mesh per material
+function merge(group, keep = []) {
+  const byMaterial = new Map();
+  for (const mesh of [...group.children]) {
+    if (!mesh.isMesh || mesh.isInstancedMesh || keep.includes(mesh)) continue;
+    mesh.updateMatrix();
+    if (!byMaterial.has(mesh.material)) byMaterial.set(mesh.material, []);
+    byMaterial.get(mesh.material).push(mesh.geometry.clone().applyMatrix4(mesh.matrix));
+    group.remove(mesh);
+  }
+  for (const [material, list] of byMaterial) add(group, concat(list), material, 0, 0, 0);
+}
+
 // Terrain: one editable grid
 const SIZE = 160, SEG = 120, N = SEG + 1, STEP = SIZE / SEG;
 const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG).rotateX(-Math.PI / 2);
@@ -118,6 +142,18 @@ grain.repeat.set(36, 36);
 grain.anisotropy = 8;
 grain.colorSpace = THREE.SRGBColorSpace;
 let dirty = true;
+const wet = new THREE.BufferAttribute(new Float32Array(pos.count), 1);
+geo.setAttribute('wet', wet);
+const damp = new Set(), wetColor = new THREE.Color(0x3a2415);
+function dry() {
+  for (const i of damp) {
+    const w = Math.max(0, wet.getX(i) - 0.012);
+    wet.setX(i, w);
+    paint(i);
+    if (!w) damp.delete(i);
+  }
+  wet.needsUpdate = colors.needsUpdate = true;
+}
 function paint(i) {
   const road = isRoad(i), y = pos.getY(i);
   if (road && Math.abs(y) < 0.25) c.set(0x45484b);
@@ -125,11 +161,20 @@ function paint(i) {
   else if (dug[i]) c.set([0x5f3f27, 0x6e4a30, 0x7d573a][(i * 7) % 3]);
   else if (Math.abs(pos.getX(i)) < 50 && Math.abs(pos.getZ(i)) < 38) c.set(0x8d6741);
   else c.set(y > 5 ? 0x8a8f4a : 0x7f9440);
+  if (dug[i]) c.lerp(wetColor, wet.getX(i) * 0.75);
   c.multiplyScalar(0.9 + ((i * 37) % 17) / 85);
   colors.setXYZ(i, c.r, c.g, c.b);
 }
 for (let i = 0; i < pos.count; i++) paint(i);
-add(scene, geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, bumpMap: grain, bumpScale: 1.4, roughness: 1 }), 0, 0, 0)
+const soilMat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, bumpMap: grain, bumpScale: 1.4, roughness: 1 });
+// damp soil is shinier than dry soil
+soilMat.onBeforeCompile = shader => {
+  shader.vertexShader = 'attribute float wet;\nvarying float vWet;\n' +
+    shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWet = wet;');
+  shader.fragmentShader = 'varying float vWet;\n' +
+    shader.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.45, vWet);');
+};
+add(scene, geo, soilMat, 0, 0, 0)
   .frustumCulled = false;
 scene.children[scene.children.length - 1].castShadow = false;
 
@@ -197,6 +242,9 @@ function setY(i, y) {
   dirty = true;
   pos.setY(i, y);
   dug[i] = 1;
+  wet.setX(i, 1);
+  damp.add(i);
+  wet.needsUpdate = true;
   paint(i);
   clod(i);
   pos.needsUpdate = colors.needsUpdate = true;
@@ -206,39 +254,62 @@ function around(p, r, fn) {
     if (Math.hypot(pos.getX(i) - p.x, pos.getZ(i) - p.z) < r) fn(i);
 }
 
-// Trees
+// Trees (instanced)
 const trees = [];
+const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.4, 0.6, 2.6, 6), wood, 90);
+const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(2.6, 7, 7), leaf, 90);
+const spot = new THREE.Object3D();
 for (let n = 0; n < 90; n++) {
   const x = Math.random() * 150 - 75, z = Math.random() * 150 - 75;
   if (Math.abs(z) < 24) continue;
   const y = height(x, z);
-  add(scene, new THREE.CylinderGeometry(0.4, 0.6, 2.6, 6), wood, x, y + 1.1, z);
-  add(scene, new THREE.ConeGeometry(2.6, 7, 7), leaf, x, y + 5.5, z);
+  spot.position.set(x, y + 1.1, z);
+  spot.updateMatrix();
+  trunks.setMatrixAt(trees.length, spot.matrix);
+  spot.position.y = y + 5.5;
+  spot.updateMatrix();
+  crowns.setMatrixAt(trees.length, spot.matrix);
   trees.push({ x, z });
+}
+for (const m of [trunks, crowns]) {
+  m.count = trees.length;
+  m.castShadow = m.receiveShadow = true;
+  scene.add(m);
 }
 
 const wheelMat = new THREE.MeshStandardMaterial({ color: 0x8b9094, metalness: 0.85, roughness: 0.35 });
 
 // Smoke and flying dirt
-const bits = [];
-const bitGeo = new THREE.DodecahedronGeometry(0.16);
+const bits = [], MAX_BITS = 150;
+const bitMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.16),
+  new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthWrite: false }), MAX_BITS);
+bitMesh.frustumCulled = false;
+bitMesh.count = 0;
+scene.add(bitMesh);
+const bitDummy = new THREE.Object3D(), bitColor = new THREE.Color();
 function spawn(x, y, z, color, vy, gravity) {
-  if (bits.length > 80) return;
-  const m = new THREE.Mesh(bitGeo, new THREE.MeshBasicMaterial({ color, transparent: true }));
-  m.position.set(x + Math.random() - 0.5, y, z + Math.random() - 0.5);
-  scene.add(m);
-  bits.push({ m, vy, gravity, life: 1 });
+  if (bits.length >= MAX_BITS) return;
+  bits.push({ x: x + Math.random() - 0.5, y, z: z + Math.random() - 0.5, color, vy, gravity, life: 1 });
 }
 function updateBits() {
   for (let i = bits.length - 1; i >= 0; i--) {
     const b = bits[i];
     b.vy -= b.gravity;
-    b.m.position.y += b.vy;
-    b.m.material.opacity = b.life;
-    if (!b.gravity) b.m.scale.multiplyScalar(1.015);
+    b.y += b.vy;
     b.life -= 0.02;
-    if (b.life <= 0) { scene.remove(b.m); b.m.material.dispose(); bits.splice(i, 1); }
+    if (b.life <= 0) bits.splice(i, 1);
   }
+  bits.forEach((b, i) => {
+    bitDummy.position.set(b.x, b.y, b.z);
+    // dust swells then fades away, clods keep their size
+    bitDummy.scale.setScalar(b.gravity ? 1 : 2.5 * Math.sin(Math.PI * Math.min(1, b.life)) + 0.2);
+    bitDummy.updateMatrix();
+    bitMesh.setMatrixAt(i, bitDummy.matrix);
+    bitMesh.setColorAt(i, bitColor.set(b.color));
+  });
+  bitMesh.count = bits.length;
+  bitMesh.instanceMatrix.needsUpdate = true;
+  if (bitMesh.instanceColor) bitMesh.instanceColor.needsUpdate = true;
 }
 
 // Engine sound starts with the first touch
@@ -278,38 +349,38 @@ const dozer = new THREE.Group();
 const wheels = { loader: [], truck: [] };
 const paints = new Map(), cabs = [];
 function build(name, parent, bucketGroup) {
+  const still = new Map(), cab = new Map(), bedSide = new Map();
+  const paint = color => {
+    if (!paints.has(color)) paints.set(color, new THREE.MeshStandardMaterial({ color: +color, roughness: 0.38, metalness: 0.3, side: THREE.DoubleSide }));
+    return paints.get(color);
+  };
+  const solid = verts => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts), 3));
+    geometry.computeVertexNormals();
+    return geometry;
+  };
+  const list = (map, color) => map.get(color) || map.set(color, []).get(color);
   for (const part of MODELS[name]) {
     const g = new THREE.Group();
     g.position.set(...part.p);
     for (const [color, data] of Object.entries(part.c)) {
       const bytes = Uint8Array.from(atob(data), ch => ch.charCodeAt(0));
       const verts = Float32Array.from(new Int16Array(bytes.buffer), v => v / 1000);
-      const geometry = new THREE.BufferGeometry();
-      let shown = verts;
-      if (part.k === 'body') {
-        const rest = [], cab = [];
-        for (let i = 0; i + 8 < verts.length; i += 9) {
-          const x = (verts[i] + verts[i + 3] + verts[i + 6]) / 3, y = (verts[i + 1] + verts[i + 4] + verts[i + 7]) / 3;
-          const inCab = name === 'loader' ? y > 1.9 : y > 1.4 && x > 0.9;
-          (inCab ? cab : rest).push(...verts.subarray(i, i + 9));
-        }
-        shown = new Float32Array(rest);
-        if (cab.length) {
-          const walls = new THREE.BufferGeometry();
-          walls.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cab), 3));
-          walls.computeVertexNormals();
-          if (!paints.has(color)) paints.set(color, new THREE.MeshStandardMaterial({ color: +color, roughness: 0.38, metalness: 0.3, side: THREE.DoubleSide }));
-          cabs.push(add(g, walls, paints.get(color), 0, 0, 0));
-        }
+      if (part.k === 'wheel') { add(g, solid(verts), paint(color), 0, 0, 0); continue; }
+      for (let i = 0; i + 8 < verts.length; i += 9) {
+        const x = (verts[i] + verts[i + 3] + verts[i + 6]) / 3, y = (verts[i + 1] + verts[i + 4] + verts[i + 7]) / 3;
+        const inCab = name === 'loader' ? y > 1.9 : y > 1.4 && x > 0.9;
+        const target = part.k === 'bucket' ? bedSide : inCab ? cab : still;
+        const out = list(target, color);
+        for (let k = i; k < i + 9; k++) out.push(verts[k]);
       }
-      geometry.setAttribute('position', new THREE.BufferAttribute(shown, 3));
-      geometry.computeVertexNormals();
-      if (!paints.has(color)) paints.set(color, new THREE.MeshStandardMaterial({ color: +color, roughness: 0.38, metalness: 0.3, side: THREE.DoubleSide }));
-      add(g, geometry, paints.get(color), 0, 0, 0);
     }
-    if (part.k === 'wheel') wheels[name].push(g);
-    (part.k === 'bucket' ? bucketGroup : parent).add(g);
+    if (part.k === 'wheel') { wheels[name].push(g); parent.add(g); }
   }
+  for (const [color, verts] of still) add(parent, solid(verts), paint(color), 0, 0, 0);
+  for (const [color, verts] of cab) cabs.push(add(parent, solid(verts), paint(color), 0, 0, 0));
+  for (const [color, verts] of bedSide) add(bucketGroup, solid(verts), paint(color), 0, 0, 0);
 }
 const blade = new THREE.Group();
 dozer.add(blade);
@@ -400,12 +471,14 @@ const sides = [-1.1, 1.1].map(z => {
     w.rotation.x = Math.PI / 2;
     return w;
   });
-  const links = Array.from({ length: 34 }, () => {
-    const l = box(digger, 0, 0, z, 0.2, 0.09, 0.62, dark);
-    box(l, 0, 0.07, 0, 0.07, 0.06, 0.62, wheelMat);
-    return l;
-  });
-  return { links, wheels, phase: 0, v: 0 };
+  const links = Array.from({ length: 34 }, () => new THREE.Object3D());
+  const mesh = new THREE.InstancedMesh(concat([new THREE.BoxGeometry(0.2, 0.09, 0.62),
+    new THREE.BoxGeometry(0.07, 0.06, 0.62).translate(0, 0.07, 0)]), dark, links.length);
+  mesh.castShadow = true;
+  mesh.frustumCulled = false;
+  digger.add(mesh);
+  links.forEach(l => l.position.z = z);
+  return { mesh, links, wheels, phase: 0, v: 0 };
 });
 function roll(side) {
   side.phase += side.v;
@@ -421,7 +494,10 @@ function roll(side) {
       const a = (d - 4 * L - Math.PI * R) / R; x = -L - R * Math.sin(a); y = -R * Math.cos(a); r = Math.PI - a;
     }
     l.position.x = x; l.position.y = 0.5 + y; l.rotation.z = r;
+    l.updateMatrix();
+    side.mesh.setMatrixAt(i, l.matrix);
   });
+  side.mesh.instanceMatrix.needsUpdate = true;
 }
 sides.forEach(roll);
 
@@ -435,8 +511,18 @@ const wear = paintCanvas(256, 256, g => {
     g.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 7, 1 + Math.random() * 2);
   }
 });
+const scratch = wear.image.getContext('2d');
+for (let n = 0; n < 90; n++) {
+  const x = Math.random() * 256, y = Math.random() * 256;
+  scratch.strokeStyle = n % 3 ? 'rgba(120,125,130,0.7)' : 'rgba(60,45,30,0.6)';
+  scratch.lineWidth = 0.6 + Math.random();
+  scratch.beginPath();
+  scratch.moveTo(x, y);
+  scratch.lineTo(x + Math.random() * 40 - 10, y + Math.random() * 10 - 5);
+  scratch.stroke();
+}
 wear.wrapS = wear.wrapT = THREE.RepeatWrapping;
-const paintY = new THREE.MeshStandardMaterial({ color: 0xf2a900, map: wear, roughness: 0.32, metalness: 0.35 });
+const paintY = new THREE.MeshStandardMaterial({ color: 0xf2a900, map: wear, roughnessMap: wear, roughness: 0.42, metalness: 0.35 });
 const windowMat = new THREE.MeshStandardMaterial({ color: 0x9cc3dd, roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.45 });
 // bevelled side profile extruded to a given width
 function plate(p, pts, width, m, z = 0) {
@@ -524,6 +610,9 @@ function updateRods() {
   }
 }
 // pose = [boom, stick, bucket]
+merge(upper, rods.map(r => r.mesh));
+merge(boom);
+merge(stick_);
 const angle = [0.6, -1.7, 1.1];
 const limit = [[-0.35, 1.15], [-2.4, -0.5], [-0.6, 2.7]];
 let exLoad = 0;
@@ -740,6 +829,7 @@ function update() {
     engine.gain.gain.value = document.hidden ? 0 : 0.08;
   }
   updateBits();
+  if (ticks % 20 === 0 && damp.size) dry();
   updatePour();
   if (dirty) { geo.computeVertexNormals(); dirty = false; }
   if (settle() && ticks % 20 === 0) progress();
@@ -752,7 +842,11 @@ function update() {
     a.scale.x = Math.hypot(dx, dy);
     a.rotation.z = Math.atan2(dy, dx);
   }
-  if (move && ticks % 7 === 0) leaveMarks();
+  if (move && ticks % 7 === 0) {
+    leaveMarks();
+    const back = reach(me, move > 0 ? -2 : 2);
+    if (Math.abs(back.x) < 50 && Math.abs(back.z) < 38) spawn(back.x, height(back.x, back.z) + 0.3, back.z, 0xb99b73, 0.015, 0);
+  }
   wheels.loader.forEach(w => w.rotation.z -= move / (0.66 * S));
   load.visible = exLoad > 0.02;
   load.scale.set(0.6 + exLoad * 0.6, 0.15 + exLoad * 0.8, 0.95);
